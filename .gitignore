@@ -1,0 +1,49 @@
+# Gradle and compiled output
+.gradle/
+build/
+out/
+bin/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+mcmodsrepo/
+
+# IDE settings
+.idea/
+.vscode/
+.settings/
+.metadata/
+.classpath
+.project
+*.launch
+*.iml
+*.ipr
+*.iws
+
+# Development runs and local reference files
+/run/
+/run-data/
+/dev-template-reference/
+/ProjectE Gambling/
+saves/
+crash-reports/
+*.log
+*.tmp
+*.bak
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+local.properties
+*.pem
+*.key
+*.p12
+*.jks
+credentials.json
+secrets.json
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini

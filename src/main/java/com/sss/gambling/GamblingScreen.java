@@ -1,0 +1,1636 @@
+package com.sss.gambling;
+
+import java.math.BigInteger;
+import java.math.BigDecimal;
+import java.text.DecimalFormatSymbols;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
+import moze_intel.projecte.gameObjs.gui.GUITransmutation;
+import net.minecraft.Util;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
+import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraftforge.common.ForgeConfigSpec;
+
+import static com.sss.gambling.GamblingNetwork.*;
+import static com.sss.gambling.GamblingTheme.*;
+
+final class GamblingScreen extends Screen {
+    private int rouletteDuration = 2000;
+    private static final int HISTORY_ROW = 22;
+    private int upgradeDuration = 2000;
+    private static final int UPGRADE_RESULT_HOLD = 1600;
+    private static final int WIN = 0xFF70DCA0;
+    private static final int[] UPGRADE_COLORS = {0xFFFF697D, 0xFFFFA45F, 0xFFFFDB69, 0xFF80D7AA, 0xFF5FE2CC};
+    private static final String[] UPGRADE_GRADES = {"very_low", "low", "medium", "high", "very_high"};
+    private static final int ROULETTE_POCKETS = 37;
+    private static final String[] SECTIONS = {"home", "crash", "roulette", "upgrader", "mines", "history", "stats", "settings"};
+    private static final String[] CHOICES = {"even", "odd", "zero", "dozen.first", "dozen.second", "dozen.third"};
+    private static final int[] UPGRADE_PRESETS = {15, 20, 50, 100};
+    private static final int[] CHANCES = {30, 50, 70}, AUTO_PRESETS = {120, 150, 200, 500, 1000};
+    private static final int[] MINE_PRESETS = {1, 3, 5, 10}, MINE_INTERVALS = {1000, 750, 500};
+    private static final String[] MINE_SPEEDS = {"slow", "normal", "fast"};
+    private static final int ACTION_HEIGHT = 20, ACTION_INSET = 6;
+    private static final int HISTORY = 5, STATS = 6, SETTINGS = 7;
+    private final GUITransmutation parent;
+    private final long opened = Util.getMillis();
+    private long closing, changed = opened, polled, received, sent, balanceAt;
+    private BigInteger balanceFrom = BigInteger.ZERO, balanceTo = BigInteger.ZERO;
+    private int section, choice, scroll;
+    private int x, y, w, h, side, body, bodyWidth, bottom;
+    private String wagerText = "", targetText = "", message = "";
+    private State state;
+    private State visible;
+    private final RoundReveal roundReveal = new RoundReveal();
+    private int heldCrash;
+    private boolean playPendingSound;
+    private SimpleSoundInstance resultSound;
+    private final ResultGlowAnimation resultGlow = new ResultGlowAnimation();
+    private EditBox wager, target;
+    private EditBox autoField;
+    private GamblingButton play;
+    private GamblingButton autoToggle;
+    private final MineAutoOpen mineAuto = new MineAutoOpen();
+    private EditBox mineOpenField;
+    private GamblingButton mineOpenToggle, mineOpenAction;
+    private final GamblingButton[] mineOpenPresets = new GamblingButton[MINE_PRESETS.length];
+    private final GamblingButton[] mineOpenSpeeds = new GamblingButton[MINE_SPEEDS.length];
+    private boolean mineOpenEnabled;
+    private String mineOpenCount = "3";
+    private int mineOpenSpeed = 1;
+    private long mineVisualReadyAt;
+    private BetAmountControl betAmount;
+    private final GamblingButton[] filters = new GamblingButton[MINES + 1];
+    private final GamblingButton[] chanceButtons = new GamblingButton[CHANCES.length];
+    private final GamblingButton[] upgradeButtons = new GamblingButton[UPGRADE_PRESETS.length];
+    private final GamblingButton[] rouletteChoices = new GamblingButton[CHOICES.length];
+    private final GamblingButton[] autoButtons = new GamblingButton[AUTO_PRESETS.length];
+    private int selectedChance = -1;
+    private final GamblingButton[] mineTiles = new GamblingButton[GamblingRules.MINE_CELLS];
+    private final GamblingButton[] navigation = new GamblingButton[SECTIONS.length];
+    private final RoundHistoryBar roundHistory = new RoundHistoryBar();
+    private int previousSection;
+    private int historyFilter;
+    private int statsFilter, settingsScroll, settingsExtent, settingsHeading;
+    private final List<SettingRow> settingsRows = new ArrayList<>();
+    private record SettingRow(AbstractWidget control, List<FormattedCharSequence> note) {}
+    private float navIndicatorY = Float.NaN, navIndicatorFrom;
+    private List<FormattedCharSequence> tooltipLines = List.of();
+    private ClientTooltipPositioner tooltipPositioner = DefaultTooltipPositioner.INSTANCE;
+    private boolean tooltipFromFocus;
+    private int mineCount = 3;
+    private MineSlider mineSlider;
+    private HistorySlider historySlider;
+    private Result lastCrash;
+    private int rouletteOutcome = -1, rouletteStart, rouletteTravel;
+    private long rouletteSpinAt;
+    private Result rouletteCard;
+    private long rouletteShownAt, rouletteHiddenAt;
+    private long upgradeSpinAt;
+    private long dialFrame, crashFrame, crashColorAt;
+    private double upgradeChanceAtBet, dialChance, dialPointer = 0.5, spinFrom, spinTo;
+    private boolean upgradeWon, crashWasRunning;
+    private double crashVisual = 100;
+    private int crashColorFrom = ACCENT, crashColorTo = ACCENT;
+
+    GamblingScreen(GUITransmutation parent) {
+        super(Component.literal("ProjectE Gambling"));
+        this.parent = parent;
+    }
+
+    private static Component t(String key, Object... values) {
+        return Component.translatable("gambling." + key, values);
+    }
+
+    @Override
+    protected void init() {
+        w = Math.min(600, width - 12);
+        h = Math.min(340, height - 12);
+        x = (width - w) / 2;
+        y = (height - h) / 2;
+        side = Math.min(103, w / 3);
+        body = x + side + 2 * GAP;
+        bodyWidth = x + w - GAP - body;
+        bottom = y + h - 14;
+        rebuild();
+        request(STATUS);
+    }
+
+    private void rebuild() {
+        if (wager != null) wagerText = wager.getValue();
+        if (target != null) targetText = target.getValue();
+        wager = target = null;
+        autoField = null;
+        mineOpenField = null;
+        betAmount = null;
+        play = null;
+        mineSlider = null;
+        historySlider = null;
+        settingsRows.clear();
+        clearWidgets();
+        setFocused(null);
+        button(x + w - 27, y + 7, 19, 18, Component.literal("×"), false, this::onClose)
+                .setTooltip(Tooltip.create(t("close")));
+        button(x + w - 48, y + 7, 19, 18, Component.literal("⚙"), false, () -> select(SETTINGS))
+                .setTooltip(Tooltip.create(t("settings")));
+        int rowHeight = Math.min(24, (h - 62) / SECTIONS.length);
+        for (int i = 0; i < SECTIONS.length; i++) {
+            int index = i;
+            int row = i < HISTORY ? y + 38 + rowHeight * i
+                    : y + h - 12 - rowHeight * (SECTIONS.length - i);
+            var nav = button(x + GAP + 3, row, side - 6, rowHeight - 2,
+                    t(SECTIONS[i]), section == i, () -> {
+                        if (index == HISTORY) openHistory(0);
+                        else select(index);
+                    });
+            nav.setIcon(i);
+            navigation[i] = nav;
+            nav.setTooltip(Tooltip.create(t(SECTIONS[i])));
+        }
+        if (section == SETTINGS) buildSettings();
+        if (section == 0) {
+            int stride = Math.min(42, (h - 127) / 4);
+            for (int game = CRASH; game <= MINES; game++) {
+                int index = game;
+                button(body + 8, y + 76 + (game - CRASH) * stride, bodyWidth - 16, stride - 3,
+                        t(SECTIONS[game]), false, () -> select(index))
+                        .card(game, t("card." + SECTIONS[game]));
+            }
+        }
+        if (section == HISTORY || section == STATS) buildFilters();
+        if (section == HISTORY) {
+            historySlider = addRenderableWidget(new HistorySlider(body + bodyWidth - 16, y + 83, historyRows() * HISTORY_ROW - 3));
+            historySlider.sync();
+        }
+        if (section < CRASH || section > MINES) return;
+        button(body + bodyWidth - 26, y + 39, 17, 17, Component.literal("↶"), false, () -> openHistory(section))
+                .setTooltip(Tooltip.create(t("history")));
+        if (section == CRASH || section == MINES) {
+            int right = crashControlsX(), rightWidth = body + bodyWidth - 8 - right;
+            betAmount = new BetAmountControl(right + 7, y + 71, rightWidth - 14);
+            play = button(right + 7, actionY(), rightWidth - 14, ACTION_HEIGHT, t("play"), true,
+                    () -> request(section == MINES ? (mineBoard().active() ? MINE_CASH_OUT : MINES) : (running() ? CASH_OUT : CRASH)));
+            play.fitLabel();
+            if (section == MINES) {
+                buildMines(right, rightWidth);
+                buildMineAutoControls();
+            } else buildAutoControls();
+        } else if (section == ROULETTE) {
+            int left = body + 8, room = bodyWidth - 16;
+            int betWidth = (room - 6) * 42 / 100;
+            int right = left + betWidth + 6, rightWidth = room - betWidth - 6;
+            betAmount = new BetAmountControl(left, bottom - 41, betWidth);
+            int choiceWidth = (rightWidth - 4) / 3;
+            for (int i = 0; i < CHOICES.length; i++) {
+                int index = i;
+                var option = raisedButton(right + i % 3 * (choiceWidth + 2), rouletteChoicesY() + i / 3 * 18,
+                        choiceWidth, 17, t(CHOICES[i]), () -> { choice = index; updatePlay(); });
+                option.setTooltip(Tooltip.create(t(CHOICES[i])));
+                rouletteChoices[i] = option;
+            }
+            play = button(right, bottom - 23, rightWidth, 18, t("play"), true, () -> request(ROULETTE));
+        } else {
+            int right = crashControlsX() + 7, room = body + bodyWidth - 15 - right;
+            betAmount = new BetAmountControl(right, y + 70, room);
+            target = input(right, y + 117, room, "target", targetText);
+            for (int i = 0; i < CHANCES.length; i++) {
+                int index = i;
+                chanceButtons[i] = raisedButton(right + quickOffset(room, 3, i), upgradeChanceY(), quickWidth(room, 3),
+                        upgradeRowHeight(), Component.literal(CHANCES[i] + "%"), () -> applyChance(index));
+            }
+            for (int i = 0; i < UPGRADE_PRESETS.length; i++) {
+                int multiplier = UPGRADE_PRESETS[i];
+                String label = multiplier == 15 ? "×1.5" : "×" + multiplier / 10;
+                upgradeButtons[i] = raisedButton(right + quickOffset(room, 4, i), upgradeChanceY() + upgradeRowHeight() + 2, quickWidth(room, 4),
+                        upgradeRowHeight(), Component.literal(label), () -> applyUpgradePreset(multiplier));
+            }
+            play = button(right, bottom - 23, room, 18, t("play"), true, () -> request(UPGRADER));
+        }
+        updatePlay();
+    }
+
+    private int actionY() { return bottom - ACTION_INSET - ACTION_HEIGHT; }
+    private int rouletteChoicesY() { return bottom - 59; }
+    private int upgradeCardHeight() { return h < 250 ? 20 : 26; }
+    private int upgradeRowHeight() { return h < 250 ? 14 : 19; }
+    private int upgradeChanceY() { return y + 140 + upgradeCardHeight(); }
+
+    private void buildFilters() {
+        int bw = (bodyWidth - 24) / 5;
+        boolean stats = section == STATS;
+        for (int game = 0; game <= MINES; game++) {
+            int index = game;
+            var name = t(game == 0 ? "history.all" : SECTIONS[game]);
+            var filter = raisedButton(body + 8 + game * (bw + 2), y + 58, bw, 19, name, () -> {
+                if (stats) { statsFilter = index; updateFilters(); }
+                else openHistory(index);
+            });
+            filters[game] = filter;
+            filter.setTooltip(Tooltip.create(name));
+        }
+        updateFilters();
+    }
+
+    private void updateFilters() {
+        int selected = section == STATS ? statsFilter : historyFilter;
+        for (int i = 0; i < filters.length; i++) {
+            if (filters[i] != null) filters[i].selected(selected == i);
+        }
+    }
+
+    private int settingsTop() { return y + 58; }
+    private int settingsBottom() { return y + h - 13; }
+    private int settingsMaxScroll() { return Math.max(0, settingsExtent - (settingsBottom() - settingsTop())); }
+
+    private void buildSettings() {
+        int x = body + 8, width = bodyWidth - 22, top = settingsTop() - settingsScroll;
+        var sounds = new GamblingButton(x, top, width, 20, t(GamblingConfig.RESULT_SOUNDS.get() ? "sound.on" : "sound.off"),
+                true, b -> {
+            var option = GamblingConfig.RESULT_SOUNDS;
+            option.set(!option.get());
+            if (!option.get()) stopResultSound();
+            GamblingConfig.CLIENT_SPEC.save();
+            b.setMessage(t(option.get() ? "sound.on" : "sound.off"));
+        });
+        int row = setting(sounds, "settings.sound.hint");
+        row = setting(new SettingSlider(x, row, width, GamblingConfig.RESULT_VOLUME, 0, 100, "settings.volume"), "settings.volume.hint");
+        settingsHeading = row;
+        row += font.lineHeight + 6;
+        row = setting(new SettingSlider(x, row, width, GamblingConfig.ROULETTE_DURATION, 10, 30, "roulette"), "settings.roulette.hint");
+        row = setting(new SettingSlider(x, row, width, GamblingConfig.UPGRADE_DURATION, 10, 30, "upgrader"), "settings.upgrader.hint");
+        settingsExtent = row - top;
+        if (settingsScroll > settingsMaxScroll()) {
+            settingsScroll = settingsMaxScroll();
+            rebuild();
+        }
+    }
+
+    private int setting(AbstractWidget control, String key) {
+        var note = font.split(t(key), control.getWidth() - 8);
+        settingsRows.add(new SettingRow(addWidget(control), note));
+        control.visible = control.getY() + control.getHeight() > settingsTop() && control.getY() < settingsBottom();
+        return control.getY() + control.getHeight() + 4 + note.size() * (font.lineHeight + 2) + 7;
+    }
+
+    private void buildMines(int right, int rightWidth) {
+        mineSlider = addRenderableWidget(new MineSlider(right + 7, y + 109, rightWidth - 14));
+        int left = body + 8, top = y + 58;
+        int boardWidth = right - 6 - left;
+        int available = Math.min(boardWidth - 6, autoY() - 7 - top);
+        int gap = Math.max(3, Math.min(7, available / 21));
+        int cell = Math.min(40, (available - 4 * gap) / 5);
+        int pitch = cell + gap;
+        int extent = 5 * cell + 4 * gap;
+        int startX = left + (boardWidth - extent) / 2;
+        int startY = top + (autoY() - 6 - top - extent) / 2;
+        for (int i = 0; i < mineTiles.length; i++) {
+            int index = i;
+            mineTiles[i] = button(startX + i % 5 * pitch, startY + i / 5 * pitch, cell, cell,
+                    Component.empty(), false, () -> {
+                        if (!mineAuto.active()) request(MINE_REVEAL, index);
+                    });
+        }
+    }
+
+    private final class MineSlider extends AbstractSliderButton {
+        MineSlider(int x, int y, int width) {
+            super(x, y, width, 18, Component.empty(), (mineCount - 1) / 23.0);
+            updateMessage();
+        }
+
+        @Override protected void updateMessage() { setMessage(t("mines.count", mineCount)); }
+
+        @Override protected void applyValue() {
+            mineCount = 1 + (int) Math.round(value * 23);
+            updateMessage();
+        }
+
+        @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
+            panel(g, getX(), getY(), width, height, MUTED);
+            int trackX = getX() + 8, trackY = getY() + height - 6, trackWidth = width - 16;
+            int end = trackX + (int) Math.round(trackWidth * value);
+            g.fill(trackX, trackY, trackX + trackWidth, trackY + 2, BACKGROUND);
+            g.fill(trackX, trackY, end, trackY + 2, BLUE);
+            panel(g, end - 3, trackY - 2, 7, 6, active ? ACCENT : SECONDARY);
+            g.drawCenteredString(font, getMessage(), getX() + width / 2, getY() + 2, TEXT);
+        }
+
+        void sync() {
+            value = (mineCount - 1) / 23.0;
+            updateMessage();
+        }
+    }
+
+    private MineBoard mineBoard() { return visible == null ? MineBoard.EMPTY : visible.mines(); }
+
+    private final class SettingSlider extends AbstractSliderButton {
+        private final ForgeConfigSpec.IntValue option;
+        private final int min, max;
+        private final Component label;
+        private double displayed;
+        private long painted;
+
+        SettingSlider(int x, int y, int width, ForgeConfigSpec.IntValue option, int min, int max, String label) {
+            super(x, y, width, 24, t(label), (option.get() - min) / (double) (max - min));
+            this.option = option;
+            this.min = min;
+            this.max = max;
+            this.label = t(label);
+            displayed = value;
+            updateMessage();
+        }
+
+        private Component measure() {
+            return min == 0 ? Component.literal(option.get() + "%")
+                    : t("settings.seconds", String.format(Locale.ROOT, "%.1f", option.get() / 10.0));
+        }
+
+        @Override protected void updateMessage() {
+            if (option != null) setMessage(label.copy().append(" ").append(measure()));
+        }
+
+        @Override protected void applyValue() {
+            option.set(min + (int) Math.round(value * (max - min)));
+        }
+
+        @Override public void onRelease(double x, double y) {
+            super.onRelease(x, y);
+            GamblingConfig.CLIENT_SPEC.save();
+        }
+
+        @Override public boolean keyPressed(int key, int scan, int modifiers) {
+            int step = switch (key) {
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT, org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN -> -1;
+                case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT, org.lwjgl.glfw.GLFW.GLFW_KEY_UP -> 1;
+                default -> 0;
+            };
+            if (step == 0) return super.keyPressed(key, scan, modifiers);
+            int next = Math.max(min, Math.min(max, option.get() + step));
+            value = (next - min) / (double) (max - min);
+            applyValue();
+            updateMessage();
+            GamblingConfig.CLIENT_SPEC.save();
+            return true;
+        }
+
+        @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
+            long now = Util.getMillis();
+            double target = (option.get() - min) / (double) (max - min);
+            displayed += (target - displayed) * -Math.expm1(-(now - painted) / 60.0);
+            painted = now;
+            panel(g, getX(), getY(), width, height, MUTED);
+            String units = measure().getString();
+            int space = font.width(units);
+            draw(g, label.getString(), getX() + 7, getY() + 4, TEXT, width - space - 19);
+            g.drawString(font, units, getX() + width - space - 7, getY() + 4, ACCENT);
+            float trackX = getX() + 8, trackY = getY() + 17, track = width - 16;
+            float filled = (float) (track * displayed);
+            GamblingShapes.rect(g, trackX, trackY, track, 3, 1.5f, BACKGROUND);
+            if (filled > 0) GamblingShapes.rect(g, trackX, trackY, filled, 3, 1.5f, BLUE);
+            if (isHoveredOrFocused()) GamblingShapes.glow(g, trackX + filled - 3, trackY - 2, 7, 7, 4, ACCENT, .55f);
+            GamblingShapes.rect(g, trackX + filled - 3, trackY - 2, 7, 7, 4, ACCENT);
+        }
+    }
+
+    private void drawSettings(GuiGraphics g, int mx, int my, float partial) {
+        int left = body + 8, right = body + bodyWidth - 7;
+        int top = settingsTop(), bottom = settingsBottom();
+        g.enableScissor(left - 1, top, right, bottom);
+        try {
+            g.drawString(font, t("settings.speed"), left, settingsHeading, ACCENT);
+            for (var row : settingsRows) {
+                var widget = row.control();
+                widget.render(g, mx, my >= top && my < bottom ? my : -1, partial);
+                int textY = widget.getY() + widget.getHeight() + 4;
+                for (var line : row.note()) {
+                    g.drawString(font, line, left + 4, textY, SECONDARY);
+                    textY += font.lineHeight + 2;
+                }
+            }
+        } finally {
+            g.disableScissor();
+        }
+        if (settingsMaxScroll() != 0) {
+            int track = bottom - top;
+            int thumb = Math.max(12, track * track / settingsExtent);
+            panel(g, right - 4, top, 4, track, BACKGROUND);
+            int offset = (track - thumb) * settingsScroll / settingsMaxScroll();
+            panel(g, right - 4, top + offset, 4, thumb, SECONDARY);
+        }
+    }
+
+    private List<Result> filteredHistory() {
+        if (visible == null) return List.of();
+        List<Result> results = visible.history();
+        return historyFilter == 0 ? results : results.stream().filter(r -> r.game() == historyFilter).toList();
+    }
+
+    private void openHistory(int filter) {
+        historyFilter = filter;
+        if (section != HISTORY) select(HISTORY);
+        else {
+            scroll = 0;
+            historySlider.sync();
+            updateFilters();
+        }
+    }
+
+    private int maxScroll() {
+        return Math.max(0, filteredHistory().size() - historyRows());
+    }
+
+    private final class HistorySlider extends AbstractSliderButton {
+        HistorySlider(int x, int y, int height) {
+            super(x, y, 8, height, t("history.scroll"), 0);
+        }
+
+        @Override protected void updateMessage() {}
+
+        @Override protected void applyValue() { scroll = (int) Math.round(value * maxScroll()); }
+
+        void sync() {
+            int max = maxScroll();
+            scroll = Math.min(scroll, max);
+            active = max > 0;
+            value = active ? (double) scroll / max : 0;
+        }
+
+        private int thumb() {
+            return !active ? height : Math.max(12, height * historyRows() / filteredHistory().size());
+        }
+
+        private void move(double mouseY) {
+            value = Math.max(0, Math.min(1, (mouseY - getY() - thumb() / 2.0) / Math.max(1, height - thumb())));
+            applyValue();
+        }
+
+        @Override public void onClick(double mx, double my) { move(my); }
+        @Override protected void onDrag(double mx, double my, double dx, double dy) { move(my); }
+
+        @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
+            panel(g, getX(), getY(), width, height, BACKGROUND);
+            int start = getY() + (int) Math.round(value * (height - thumb()));
+            panel(g, getX() + 1, start, width - 2, thumb(), isHoveredOrFocused() && active ? ACCENT : MUTED);
+        }
+    }
+
+    private GamblingButton button(int x, int y, int w, int h, Component label, boolean primary, Runnable action) {
+        return addRenderableWidget(new GamblingButton(x, y, w, h, label, primary, button -> action.run()));
+    }
+
+    private GamblingButton raisedButton(int x, int y, int w, int h, Component label, Runnable action) {
+        var button = button(x, y, w, h, label, false, action);
+        button.raised();
+        return button;
+    }
+
+    private static int quickOffset(int width, int count, int index) {
+        int pitch = quickWidth(width, count) + 2;
+        return (width + 2 - pitch * count) / 2 + index * pitch;
+    }
+
+    private static int quickWidth(int width, int count) { return (width + 2) / count - 2; }
+
+    private final class BetAmountControl {
+        private final GamblingButton[] quick = new GamblingButton[3];
+
+        BetAmountControl(int x, int y, int width) {
+            wager = input(x, y, width, "stake", wagerText);
+            Component[] labels = {Component.literal("½"), Component.literal("2×"), t("max")};
+            for (int i = 0; i < quick.length; i++) {
+                int mode = i;
+                quick[i] = raisedButton(x + quickOffset(width, 3, i), y + 21, quickWidth(width, 3),
+                        15, labels[i], () -> change(mode));
+                quick[i].setTooltip(Tooltip.create(labels[i]));
+            }
+        }
+
+        private void change(int mode) {
+            if (state == null || stakeLocked()) return;
+            long max = panelWagerLimit();
+            if (max < state.limits().min()) return;
+            long amount = number(wager);
+            long next = mode == 0 ? amount / 2 : mode == 2 || amount > max / 2 ? max : amount * 2;
+            wager.setValue(Long.toString(Math.max(state.limits().min(), Math.min(max, next))));
+        }
+
+        void refresh(boolean locked) {
+            wager.setEditable(!locked);
+            for (var button : quick) button.active = !locked && state != null && panelWagerLimit() >= state.limits().min();
+        }
+    }
+
+    private EditBox input(int x, int y, int w, String name, String text) {
+        return input(x, y, w, name, text, false);
+    }
+
+    private EditBox input(int x, int y, int w, String name, String text, boolean multiplier) {
+        EditBox box = new EditBox(font, x + 6, y + 5, w - 12, 9, t(name)) {
+            @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
+                GamblingShapes.outline(g, x, y, w, 19, GamblingShapes.INPUT, isFocused() ? ACCENT : MUTED, BACKGROUND);
+                super.renderWidget(g, mx, my, partial);
+            }
+        };
+        box.setBordered(false);
+        box.setMaxLength(multiplier ? 6 : 18);
+        box.setFilter(value -> value.matches(multiplier ? "[0-9.,]*" : "[0-9.,kKmMbBtT]*"));
+        box.setHint(t(name));
+        box.setTooltip(Tooltip.create(t(name)));
+        box.setValue(text);
+        box.setResponder(value -> {
+            if (multiplier && !stakeLocked()) {
+                int accepted = parseAuto(value);
+                if (accepted >= 101 && accepted <= 10_000) autoTarget().set(accepted);
+            }
+            updatePlay();
+        });
+        return addRenderableWidget(box);
+    }
+
+    private void select(int index) {
+        if (section == index) return;
+        mineAuto.stop();
+        playPendingSound = false;
+        previousSection = section;
+        navIndicatorFrom = Float.isNaN(navIndicatorY) ? navigation[section].getY() : navIndicatorY;
+        section = index;
+        scroll = 0;
+        changed = Util.getMillis();
+        rebuild();
+        navigation[section].depress(changed);
+    }
+
+    private static long number(EditBox box) {
+        return box == null ? 0 : GamblingRules.parseEmc(box.getValue());
+    }
+
+    private int crashControlsX() {
+        return body + bodyWidth - 8 - Math.min(145, Math.max(88, bodyWidth / 3));
+    }
+
+    private long panelWagerLimit() {
+        if (state == null) return 0;
+        return balanceTo.min(BigInteger.valueOf(state.limits().max())).max(BigInteger.ZERO).longValue();
+    }
+
+    private boolean stakeLocked() {
+        return running() || mineBoard().active() || sent != 0 || roundReveal.pending() != null;
+    }
+
+    private int autoY() { return bottom - (section == MINES ? 77 : 55); }
+
+    private ForgeConfigSpec.BooleanValue autoEnabled() {
+        return GamblingConfig.CRASH_AUTO;
+    }
+
+    private ForgeConfigSpec.IntValue autoTarget() {
+        return GamblingConfig.CRASH_AUTO_TARGET;
+    }
+
+    private static String autoText(int target) {
+        return BigDecimal.valueOf(target, 2).stripTrailingZeros().toPlainString();
+    }
+
+    private static int parseAuto(String text) {
+        if (!text.matches("[0-9]+(?:[.,][0-9]{1,2})?")) return -1;
+        try {
+            return new BigDecimal(text.replace(',', '.')).movePointRight(2).intValueExact();
+        } catch (ArithmeticException ignored) {
+            return -1;
+        }
+    }
+
+    private void buildAutoControls() {
+        int left = body + 8, width = crashControlsX() - left - 6, top = autoY();
+        int inset = left + 5, inner = width - 10;
+        int inputWidth = Math.max(22, (inner - 12) / 2);
+        int toggleWidth = inner - inputWidth - 12;
+        autoToggle = raisedButton(inset, top + 13, toggleWidth, 17, t("auto"), () -> {
+            var option = autoEnabled();
+            option.set(!option.get());
+            GamblingConfig.CLIENT_SPEC.save();
+            updatePlay();
+        });
+        autoToggle.setTooltip(Tooltip.create(t("auto.hint")));
+        autoField = input(inset + inner - inputWidth - 8, top + 12, inputWidth, "auto.target",
+                autoText(autoTarget().get()), true);
+        for (int i = 0; i < AUTO_PRESETS.length; i++) {
+            int preset = AUTO_PRESETS[i];
+            autoButtons[i] = raisedButton(inset + quickOffset(inner, 5, i), top + 33, quickWidth(inner, 5),
+                    18, Component.literal(autoText(preset) + "×"), () -> {
+                        autoField.setValue(autoText(preset));
+                        GamblingConfig.CLIENT_SPEC.save();
+                    });
+        }
+    }
+
+    private void buildMineAutoControls() {
+        int left = body + 13, width = crashControlsX() - left - 11, top = autoY();
+        int toggleWidth = Math.min(51, width / 3);
+        mineOpenToggle = raisedButton(left + width - toggleWidth, top + 4, toggleWidth, 15, t("auto.off"), () -> {
+            mineOpenEnabled = !mineOpenEnabled;
+            if (!mineOpenEnabled) mineAuto.stop();
+            updatePlay();
+        });
+        int field = Math.max(23, width / 5);
+        mineOpenField = input(left, top + 20, field, "mines.auto.count", mineOpenCount);
+        mineOpenField.setMaxLength(2);
+        mineOpenField.setFilter(text -> text.matches("[0-9]*"));
+        mineOpenField.setResponder(text -> {
+            mineOpenCount = text;
+            updatePlay();
+        });
+        int presets = width - field - 3;
+        for (int i = 0; i < MINE_PRESETS.length; i++) {
+            int count = MINE_PRESETS[i];
+            mineOpenPresets[i] = raisedButton(left + field + 3 + quickOffset(presets, 4, i), top + 21,
+                    quickWidth(presets, 4), 17, Component.literal(Integer.toString(count)),
+                    () -> mineOpenField.setValue(Integer.toString(count)));
+        }
+        for (int i = 0; i < MINE_SPEEDS.length; i++) {
+            int index = i;
+            mineOpenSpeeds[i] = raisedButton(left + quickOffset(width, 3, i), top + 41, quickWidth(width, 3), 15,
+                    t("mines.auto." + MINE_SPEEDS[i]), () -> { mineOpenSpeed = index; updatePlay(); });
+        }
+        mineOpenAction = button(left, top + 59, width, 16, t("mines.auto.open", 0), true, () -> {
+            if (mineAuto.active()) mineAuto.stop();
+            else {
+                var board = mineBoard();
+                if (board.active() && sent == 0 && mineOpenEnabled) {
+                    mineAuto.start(mineOpenAmount(), closedCells(board), MINE_INTERVALS[mineOpenSpeed], Util.getMillis());
+                }
+            }
+            updatePlay();
+        });
+        mineOpenAction.fitLabel();
+    }
+
+    private static int closedCells(MineBoard board) {
+        return GamblingRules.MINE_CELLS - Integer.bitCount(board.revealed());
+    }
+
+    private int mineOpenAmount() {
+        if (mineOpenCount.isEmpty()) return 0;
+        return Math.min(25, Integer.parseInt(mineOpenCount));
+    }
+
+    private void tickMineAuto(long now) {
+        if (section != MINES || closing != 0 || !mineOpenEnabled || state == null || !state.mines().active()) {
+            mineAuto.stop();
+            return;
+        }
+        if (sent != 0 || roundReveal.pending() != null || now < mineVisualReadyAt) return;
+        int cell = mineAuto.next(state.mines().revealed(), now, ThreadLocalRandom.current());
+        if (cell >= 0) request(MINE_REVEAL, cell);
+    }
+
+    private void applyChance(int index) {
+        long amount = GamblingRules.upgradeTarget(number(wager), CHANCES[index], state.limits().rtp());
+        if (amount == 0) return;
+        selectedChance = index;
+        target.setValue(Long.toString(amount));
+    }
+
+    private void applyUpgradePreset(int multiplier) {
+        long stake = number(wager);
+        if (!stakeLocked() && stake > 0 && stake <= GamblingRules.MAX_AMOUNT) {
+            selectedChance = -1;
+            target.setValue(Long.toString(stake * multiplier / 10));
+        }
+    }
+
+    private void request(int action) {
+        request(action, action == MINES ? mineCount : choice);
+    }
+
+    private void request(int action, int selection) {
+        if (closing != 0 || minecraft.getConnection() == null || action != STATUS && roundReveal.pending() != null) return;
+        long chosen = action == UPGRADER ? number(target) : 0;
+        if (action == CRASH) {
+            chosen = autoEnabled().get() ? parseAuto(autoField.getValue()) : 0;
+            if (!GamblingRules.validAutoTarget(chosen, state.limits().multiplier())) return;
+            GamblingConfig.CLIENT_SPEC.save();
+        }
+        long now = Util.getMillis();
+        if (action == MINE_CASH_OUT) mineAuto.stop();
+        if (action == ROULETTE) {
+            rouletteHiddenAt = now;
+        }
+        if (action == STATUS) polled = now;
+        else sent = now;
+        if (action == UPGRADER) {
+            upgradeChanceAtBet = GamblingRules.upgradeChance(number(wager), number(target), state.limits().rtp());
+        }
+        GamblingNetwork.request(new Request(action, parent.getMenu().containerId, state == null ? EMPTY : state.token(),
+                number(wager), chosen, selection));
+        updatePlay();
+    }
+
+    void accept(State incoming) {
+        if (closing != 0 || incoming.menu() != parent.getMenu().containerId) return;
+        long now = Util.getMillis();
+        State previous = state;
+        Result latest = incoming.history().isEmpty() ? null : incoming.history().get(0);
+        if (previous == null) {
+            roundReveal.sync(incoming.history());
+            var previousSpin = lastResult(incoming, ROULETTE);
+            if (previousSpin != null) {
+                rouletteOutcome = previousSpin.detail();
+                rouletteCard = previousSpin;
+            }
+        } else if (latest != null && roundReveal.pending() == null
+                && (previous.history().isEmpty() || !latest.id().equals(previous.history().get(0).id()))) {
+            stageResult(latest, now);
+        }
+        if (!incoming.status().equals("ready")) {
+            sent = 0;
+            message = incoming.status();
+            if (rouletteHiddenAt != 0 && !spinning(now) && roundReveal.pending() == null
+                    && !List.of("result", "running").contains(message)) rouletteHiddenAt = 0;
+        }
+        boolean rejected = !List.of("ready", "running", "result").contains(incoming.status());
+        mineAuto.confirm(incoming.mines().active(), incoming.mines().revealed(), rejected, now);
+        state = incoming;
+        if (incoming.mines().active()) mineCount = incoming.mines().count();
+        received = now;
+        if (roundReveal.pending() == null) present(incoming, now);
+        else revealIfReady(now);
+        updatePlay();
+    }
+
+    private void stageResult(Result result, long now) {
+        playPendingSound = section == result.game();
+        int duration = switch (result.game()) {
+            case ROULETTE -> rouletteDuration = GamblingConfig.ROULETTE_DURATION.get() * 100;
+            case UPGRADER -> upgradeDuration = GamblingConfig.UPGRADE_DURATION.get() * 100;
+            default -> 180;
+        };
+        if (!roundReveal.stage(result, now + duration)) return;
+        if (result.game() == CRASH) heldCrash = (int) Math.round(crashVisual);
+        if (result.game() == ROULETTE) {
+            if (rouletteHiddenAt == 0) rouletteHiddenAt = now;
+            rouletteStart = Math.max(0, rouletteOutcome);
+            rouletteOutcome = result.detail();
+            rouletteTravel = ROULETTE_POCKETS + Math.floorMod(rouletteOutcome - rouletteStart, ROULETTE_POCKETS);
+            rouletteSpinAt = now;
+        }
+        if (result.game() == UPGRADER) {
+            if (result.detail() >= 2) upgradeChanceAtBet = (result.detail() - 2) / 1_000_000.0;
+            double fraction = ThreadLocalRandom.current().nextDouble(0.12, 0.88);
+            upgradeWon = result.payout() > 0;
+            double position = upgradeWon ? upgradeChanceAtBet * fraction
+                    : upgradeChanceAtBet + (1 - upgradeChanceAtBet) * fraction;
+            spinFrom = dialPointer;
+            double delta = (0.5 - upgradeChanceAtBet / 2 + position) - spinFrom;
+            spinTo = spinFrom + 2 + delta - Math.floor(delta);
+            upgradeSpinAt = now;
+        }
+    }
+
+    private void present(State snapshot, long now) {
+        BigInteger balance = new BigInteger(snapshot.balance());
+        if (visible == null || !balance.equals(balanceTo)) {
+            balanceFrom = visible == null ? balance : animatedBalance(now);
+            balanceTo = balance;
+            balanceAt = now;
+        }
+        roundHistory.accept(visible, snapshot, now);
+        if (section == MINES && mineBoard().active()) {
+            int newlyRevealed = snapshot.mines().revealed() & ~mineBoard().revealed();
+            if (newlyRevealed != 0) mineVisualReadyAt = now + MineAutoOpen.TILE_ANIMATION_MS;
+            for (int i = 0; i < mineTiles.length; i++) {
+                if ((newlyRevealed & (1 << i)) != 0) mineTiles[i].pulse(now, MineAutoOpen.TILE_ANIMATION_MS);
+            }
+            if (snapshot.mines().exploded() >= 0) mineTiles[snapshot.mines().exploded()].pulse(now, MineAutoOpen.TILE_ANIMATION_MS);
+        }
+        visible = snapshot;
+        lastCrash = lastResult(snapshot, CRASH);
+        if (historySlider != null) historySlider.sync();
+    }
+
+    private void revealIfReady(long now) {
+        if (closing != 0) return;
+        var result = roundReveal.reveal(now, true);
+        if (result == null) return;
+        if (playPendingSound) playResultSound(result);
+        present(state, now);
+        resultGlow.start(result, now);
+        if (result.game() == ROULETTE) {
+            rouletteCard = result;
+            rouletteShownAt = now;
+            rouletteHiddenAt = 0;
+        }
+        updatePlay();
+    }
+
+    private void playResultSound(Result result) {
+        if (closing != 0 || section != result.game() || !GamblingConfig.RESULT_SOUNDS.get()
+                || result.outcome() == 0 || GamblingConfig.RESULT_VOLUME.get() == 0) return;
+        stopResultSound();
+        var sound = result.outcome() > 0 ? GamblingSounds.WIN : GamblingSounds.LOSE;
+        resultSound = SimpleSoundInstance.forUI(sound.get(), 1, GamblingConfig.RESULT_VOLUME.get() / 100f);
+        minecraft.getSoundManager().play(resultSound);
+    }
+
+    private void stopResultSound() {
+        if (resultSound == null) return;
+        minecraft.getSoundManager().stop(resultSound);
+        resultSound = null;
+    }
+
+    private boolean running() { return state != null && state.crashTime() >= 0; }
+
+    private static Result lastResult(State snapshot, int game) {
+        return snapshot.history().stream().filter(result -> result.game() == game).findFirst().orElse(null);
+    }
+
+    private boolean spinning(long now) {
+        return rouletteSpinAt != 0 && now - rouletteSpinAt < rouletteDuration;
+    }
+
+    private boolean upgradeSpinning(long now) {
+        return upgradeSpinAt != 0 && now - upgradeSpinAt < upgradeDuration;
+    }
+
+    private long upgradeLimit(long stake) {
+        return GamblingRules.upgradePayoutLimit(stake, state.limits().rtp());
+    }
+
+    private void updatePlay() {
+        if (play == null) return;
+        boolean locked = stakeLocked();
+        if (betAmount != null) betAmount.refresh(locked);
+        play.active = state != null && roundReveal.pending() == null && sent == 0 && (section == CRASH && running()
+                || !running() && !mineBoard().active() && state.limits().allows(section));
+        if (autoField != null) {
+            boolean enabled = autoEnabled().get();
+            boolean canChange = !locked && state != null;
+            int selected = parseAuto(autoField.getValue());
+            autoToggle.active = canChange;
+            autoToggle.selected(enabled);
+            autoToggle.setMessage(t(enabled ? "auto.on" : "auto.off"));
+            autoField.setEditable(canChange && enabled);
+            for (int i = 0; i < autoButtons.length; i++) {
+                autoButtons[i].active = canChange && enabled && AUTO_PRESETS[i] <= state.limits().multiplier();
+                autoButtons[i].selected(enabled && selected == AUTO_PRESETS[i]);
+            }
+            if (!locked && enabled && state != null
+                    && (selected <= 0 || !GamblingRules.validAutoTarget(selected, state.limits().multiplier()))) {
+                play.active = false;
+                play.setTooltip(Tooltip.create(t("status.auto")));
+            } else play.setTooltip(null);
+        }
+        if (section == MINES) {
+            updateMines();
+            return;
+        }
+        if (section == ROULETTE) {
+            for (int i = 0; i < rouletteChoices.length; i++) {
+                rouletteChoices[i].active = !locked;
+                rouletteChoices[i].selected(choice == i);
+            }
+            if (spinning(Util.getMillis())) play.active = false;
+        }
+        if (section == UPGRADER) {
+            target.setEditable(!locked);
+            for (var preset : upgradeButtons) preset.active = !locked;
+            long stake = number(wager), payout = number(target);
+            int match = -1;
+            for (int i = 0; i < CHANCES.length; i++) {
+                long preset = state == null ? 0 : GamblingRules.upgradeTarget(stake, CHANCES[i], state.limits().rtp());
+                chanceButtons[i].active = !locked && preset > 0;
+                if (preset > 0 && payout == preset && (match < 0 || i == selectedChance)) match = i;
+            }
+            selectedChance = match;
+            for (int i = 0; i < CHANCES.length; i++) chanceButtons[i].selected(i == match);
+        }
+        if (section == UPGRADER && state != null) {
+            long stake = number(wager), payout = number(target);
+            play.active &= payout > stake && payout <= upgradeLimit(stake);
+            play.active &= !upgradeSpinning(Util.getMillis());
+        }
+        play.setMessage(t(section == CRASH && running() ? "cashout" : "play"));
+    }
+
+    private void updateMines() {
+        MineBoard board = mineBoard();
+        mineSlider.active = !stakeLocked();
+        if (board.active()) mineSlider.sync();
+        if (board.active()) play.active = roundReveal.pending() == null && sent == 0 && board.revealed() != 0;
+        String multiplier = board.wager() == 0 || board.active() && board.revealed() == 0
+                ? "1.00×" : String.format(Locale.ROOT, "%.2f×", (double) board.payout() / board.wager());
+        play.setMessage(board.active() ? t("mines.take", multiplier) : t("play"));
+        if (board.active()) play.setTooltip(Tooltip.create(t(board.revealed() != 0 ? "cashout" : "status.mine_pick")));
+        for (int i = 0; i < mineTiles.length; i++) {
+            boolean safe = (board.revealed() & (1 << i)) != 0;
+            boolean exploded = board.exploded() == i;
+            boolean mine = (board.visibleMines() & (1 << i)) != 0;
+            GamblingButton tile = mineTiles[i];
+            tile.active = board.active() && !mineAuto.active() && roundReveal.pending() == null && sent == 0 && !safe;
+            tile.setMessage(Component.literal(safe ? "+" : exploded ? "!" : mine ? "×" : ""));
+            tile.setTileColor(safe ? 0xFF173B32 : exploded ? 0xFF69333E : mine ? 0xFF48252E : 0xFF263D50);
+        }
+        boolean busy = mineAuto.active();
+        int amount = board.active() ? Math.min(mineOpenAmount(), closedCells(board)) : mineOpenAmount();
+        mineOpenToggle.setMessage(t(mineOpenEnabled ? "auto.on" : "auto.off"));
+        mineOpenToggle.selected(mineOpenEnabled);
+        mineOpenField.setEditable(mineOpenEnabled && !busy);
+        for (int i = 0; i < mineOpenPresets.length; i++) {
+            mineOpenPresets[i].active = mineOpenEnabled && !busy;
+            mineOpenPresets[i].selected(mineOpenEnabled && mineOpenAmount() == MINE_PRESETS[i]);
+        }
+        for (int i = 0; i < mineOpenSpeeds.length; i++) {
+            mineOpenSpeeds[i].active = mineOpenEnabled && !busy;
+            mineOpenSpeeds[i].selected(mineOpenEnabled && mineOpenSpeed == i);
+        }
+        mineOpenAction.active = busy || mineOpenEnabled && board.active() && amount > 0
+                && sent == 0 && roundReveal.pending() == null;
+        mineOpenAction.setMessage(busy ? t("mines.auto.stop") : t("mines.auto.open", amount));
+    }
+
+    @Override
+    public void tick() {
+        long now = Util.getMillis();
+        if (minecraft.player == null || minecraft.player.containerMenu != parent.getMenu()) {
+            minecraft.setScreen(null);
+            return;
+        }
+        revealIfReady(now);
+        if (sent != 0 && now - sent > 2000) {
+            mineAuto.stop();
+            sent = 0;
+            if (!spinning(now) && roundReveal.pending() == null) rouletteHiddenAt = 0;
+            updatePlay();
+        }
+        if (now - polled >= (running() ? 350 : 1000)) request(STATUS);
+        tickMineAuto(now);
+        if (rouletteSpinAt != 0 && !spinning(now)) {
+            if (now - rouletteSpinAt >= rouletteDuration) rouletteSpinAt = 0;
+            updatePlay();
+        }
+        if (upgradeSpinAt != 0 && !upgradeSpinning(now)) {
+            if (now - upgradeSpinAt >= (upgradeDuration + UPGRADE_RESULT_HOLD)) upgradeSpinAt = 0;
+            updatePlay();
+        }
+        if (wager != null) wager.tick();
+        if (target != null) target.tick();
+        if (autoField != null) autoField.tick();
+        if (mineOpenField != null) mineOpenField.tick();
+    }
+
+    @Override
+    public void resize(net.minecraft.client.Minecraft client, int width, int height) {
+        parent.resize(client, width, height);
+        super.resize(client, width, height);
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float partial) {
+        tooltipLines = List.of();
+        tooltipFromFocus = false;
+        long now = Util.getMillis();
+        revealIfReady(now);
+        parent.render(g, -10, -10, partial);
+        boolean anim = true;
+        double progress = !anim ? (closing == 0 ? 1 : 0) : closing == 0
+                ? ease((now - opened) / (double) TRANSITION)
+                : 1 - ease((now - closing) / (double) TRANSITION);
+        if (closing != 0 && progress == 0) {
+            minecraft.setScreen(parent);
+            return;
+        }
+
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 500);
+        g.fill(0, 0, width, height, (int)(180 * progress) << 24);
+        g.pose().translate(width / 2f, height / 2f, 0);
+        float scale = (float)(0.96 + 0.04 * progress);
+        g.pose().scale(scale, scale, 1);
+        g.pose().translate(-width / 2f, -height / 2f, 0);
+
+        int fade = (int)(255 * progress) << 24;
+        GamblingShapes.rect(g, x + 2, y + 3, w, h, GamblingShapes.WINDOW, (int)(95 * progress) << 24);
+        GamblingShapes.rect(g, x, y, w, h, GamblingShapes.WINDOW, (BACKGROUND & 0xFFFFFF) | fade);
+        panel(g, x + GAP, y + 34, side, h - 42, (PANEL & 0xFFFFFF) | fade);
+        panel(g, body, y + 34, bodyWidth, h - 42, (PANEL & 0xFFFFFF) | fade);
+        if (progress > 0.30) {
+            int titleWidth = font.width(title);
+            g.drawString(font, title, x + 10, y + 12, TEXT);
+            int right = x + w - 54;
+            int balanceWidth = Math.min(170, right - x - titleWidth - 22);
+            int left = right - balanceWidth;
+            GamblingShapes.outline(g, left, y + 7, balanceWidth, 18, GamblingShapes.INPUT, MUTED, BACKGROUND);
+            BigInteger emc = animatedBalance(now);
+            String balance = state == null ? "…" : EmcFormatter.format(emc, EmcFormatter.Mode.BALANCE, decimalComma()) + " EMC";
+            centered(g, balance, left + balanceWidth / 2, y + 12, 1, balanceWidth - 10, ACCENT);
+            if (state != null && mx >= left && mx < right && my >= y + 7 && my < y + 25) {
+                exactTooltip(balanceTo, false);
+            }
+            int divider = y + h - 16 - 3 * Math.min(24, (h - 62) / SECTIONS.length);
+            g.hLine(x + GAP + 8, x + GAP + side - 8, divider, MUTED);
+            drawContent(g, now, anim, mx, my);
+            if (section >= CRASH && section <= MINES) {
+                int barLeft = body + 13 + font.width(t(SECTIONS[section]));
+                int barWidth = body + bodyWidth - 30 - barLeft;
+                var details = roundHistory.draw(g, font, visible, section, barLeft, y + 40, barWidth,
+                        mx, my, now, anim);
+                if (!details.isEmpty()) {
+                    int wrap = Math.min(260, width - 16);
+                    setTooltipForNextRenderPass(details.stream().flatMap(line -> font.split(line, wrap).stream()).toList(),
+                            DefaultTooltipPositioner.INSTANCE, false);
+                }
+            }
+            float nav = anim ? (float) ease((now - changed) / 155.0) : 1;
+            for (int i = 0; i < navigation.length; i++) {
+                navigation[i].navigation(i == section ? previousSection == section ? 1 : nav : i == previousSection ? 1 - nav : 0);
+            }
+            super.render(g, mx, my, partial);
+            if (section == SETTINGS) drawSettings(g, mx, my, partial);
+            var selected = navigation[section];
+            navIndicatorY = previousSection == section || Float.isNaN(navIndicatorY)
+                    ? selected.getY() : navIndicatorFrom + (selected.getY() - navIndicatorFrom) * nav;
+            GamblingShapes.rect(g, selected.getX() - 1, navIndicatorY + 2, 5, selected.getHeight() - 7,
+                    2.5f, 0x384DAFFF);
+            GamblingShapes.rect(g, selected.getX(), navIndicatorY + 3, 2, selected.getHeight() - 9, 1, ACCENT);
+        }
+        g.pose().popPose();
+        if (!tooltipLines.isEmpty()) drawTooltip(g, mx, my);
+    }
+
+    @Override
+    public void setTooltipForNextRenderPass(List<FormattedCharSequence> lines, ClientTooltipPositioner positioner,
+                                            boolean focused) {
+        if (tooltipFromFocus && !focused) return;
+        tooltipLines = lines;
+        tooltipPositioner = positioner;
+        tooltipFromFocus = focused;
+    }
+
+    private void drawTooltip(GuiGraphics g, int mx, int my) {
+        int w = tooltipLines.stream().mapToInt(font::width).max().orElse(0);
+        int h = tooltipLines.size() * 11 - 2;
+        float scale = Math.min(1, Math.min((width - 16f) / Math.max(1, w), (height - 16f) / Math.max(1, h)));
+        int fittedW = (int) Math.ceil(w * scale), fittedH = (int) Math.ceil(h * scale);
+        var position = tooltipPositioner.positionTooltip(width, height, mx, my, fittedW, fittedH);
+        int x = Math.max(5, Math.min(width - fittedW - 5, position.x()));
+        int y = Math.max(5, Math.min(height - fittedH - 5, position.y()));
+        g.pose().pushPose();
+        try {
+            g.pose().translate(x, y, 650);
+            g.pose().scale(scale, scale, 1);
+            GamblingShapes.outline(g, -4, -4, w + 8, h + 8, 5, 0xFF45627D, BACKGROUND);
+            for (int i = 0; i < tooltipLines.size(); i++) {
+                g.drawString(font, tooltipLines.get(i), 0, i * 11, TEXT);
+            }
+        } finally {
+            g.pose().popPose();
+        }
+    }
+
+    private void drawContent(GuiGraphics g, long now, boolean anim, int mx, int my) {
+        int left = body + 8, top = y + 44, room = bodyWidth - 16;
+        double blend = anim ? ease((now - changed) / (double) TRANSITION) : 1;
+        int text = mix(SECONDARY, TEXT, (float) blend);
+        if (section != 0) draw(g, t(SECTIONS[section]).getString(), left, top, text, room);
+
+        if (section == 0) {
+            drawHome(g, left, top, room);
+        } else if (section == CRASH) {
+            boolean settling = roundReveal.pending() != null && roundReveal.pending().game() == CRASH;
+            boolean crashed = !settling && !running() && lastCrash != null && lastCrash.payout() == 0;
+            int at = settling ? heldCrash : running() ? Math.min(state.cap(), GamblingRules.crashAt(state.crashTime() + now - received))
+                    : lastCrash != null && lastCrash.detail() >= 0 ? lastCrash.detail() : 100;
+            int targetColor = crashed ? LOSS : !settling && !running() && lastCrash != null && lastCrash.payout() > lastCrash.wager()
+                    ? WIN : ACCENT;
+            int color = crashColor(now, targetColor, anim);
+            int right = crashControlsX(), panelWidth = left + room - right;
+            int cardTop = top + 14;
+            crashChart(g, left, cardTop, right - left - 6, autoY() - cardTop - 5, at, color, now, anim);
+            panel(g, right, cardTop, panelWidth, bottom - cardTop, BACKGROUND);
+            draw(g, t("stake").getString(), right + 7, cardTop + 4, TEXT, panelWidth - 14);
+            long estimated = settling ? GamblingRules.multiply(visible.wager(), at, 100)
+                    : running() ? GamblingRules.multiply(state.wager(), at, 100) : initialPayout();
+            drawPayout(g, right + 7, panelWidth - 14, estimated, mx, my);
+            drawAutoPanel(g, left, right - left - 6);
+        } else if (section == MINES) {
+            int right = crashControlsX(), panelWidth = left + room - right, cardTop = top + 14;
+            int boardWidth = right - left - 6, boardHeight = autoY() - cardTop - 5;
+            GamblingShapes.glow(g, left, cardTop, boardWidth, boardHeight, GamblingShapes.PANEL,
+                    resultGlow.color(), resultGlow.amount(MINES, now, anim));
+            panel(g, left, cardTop, boardWidth, boardHeight, 0xFF0D1723);
+            panel(g, right, cardTop, panelWidth, bottom - cardTop, BACKGROUND);
+            draw(g, t("stake").getString(), right + 7, cardTop + 4, TEXT, panelWidth - 14);
+            MineBoard board = mineBoard();
+            drawPayout(g, right + 7, panelWidth - 14, board.active() ? board.payout() : initialPayout(), mx, my);
+            drawMineAutoPanel(g, left, boardWidth);
+        } else if (section == ROULETTE) {
+            drawRoulette(g, left, top + 24, room, now);
+            if (state != null) {
+                long bet = number(wager);
+                int pockets = GamblingRules.rouletteWinningPockets(choice);
+                String odds = percent(pockets / 37.0);
+                double coefficient = state.limits().rtp() * 37.0 / (GamblingRules.SCALE * pockets);
+                draw(g, odds + "   •   " + String.format(Locale.ROOT, "%.2f×", coefficient) + "   •   "
+                        + format(GamblingRules.roulettePayout(bet, state.limits().rtp(), choice)) + " EMC",
+                        left, top + 61, SECONDARY, room);
+            }
+            drawRouletteResult(g, left, top + 72, room, now);
+        } else if (section == UPGRADER) {
+            int right = crashControlsX(), controlsWidth = left + room - right;
+            panel(g, right, top + 14, controlsWidth, bottom - top - 14, BACKGROUND);
+            draw(g, t("stake").getString(), right + 7, y + 60, TEXT, controlsWidth - 14);
+            draw(g, t("target").getString(), right + 7, y + 107, TEXT, controlsWidth - 14);
+            drawUpgradeLimit(g, right + 7, controlsWidth - 14, mx, my);
+            drawUpgrader(g, left, top + 14, right - left - 6, bottom, now, anim);
+        } else if (section == HISTORY) {
+            int rows = historyRows();
+            drawHistory(g, left, top + 39, room - 13, rows, scroll);
+            var results = filteredHistory();
+            if (!results.isEmpty()) {
+                draw(g, t("history.range", scroll + 1, Math.min(results.size(), scroll + rows),
+                        results.size()).getString(), left, y + h - 21, SECONDARY, room);
+            }
+        } else if (section == STATS && visible != null) {
+            drawStatistics(g, left, top + 39, room, mx, my);
+        }
+
+        if (section < CRASH || section > MINES) return;
+        int footer = y + 24;
+        if (state == null) {
+            draw(g, t("connecting").getString(), left, footer + 1, SECONDARY, room);
+        } else if (section == ROULETTE && spinning(now)) {
+            draw(g, t("roulette.spinning").getString(), left, footer + 1, ACCENT, room);
+        } else if (section == UPGRADER && upgradeSpinning(now)) {
+            draw(g, t("upgrade.rolling").getString(), left, footer + 1, ACCENT, room);
+        } else if (!message.isEmpty() && !List.of("result", "running").contains(message)) {
+            draw(g, t("status." + message).getString(), left, footer + 1, LOSS, room);
+        }
+    }
+
+    private void drawHistory(GuiGraphics g, int left, int y, int room, int rows, int offset) {
+        List<Result> list = filteredHistory();
+        if (list.isEmpty()) draw(g, t(historyFilter == 0 ? "empty" : "history.empty.game").getString(), left, y, SECONDARY, room);
+        for (int i = offset; i < Math.min(list.size(), offset + rows); i++) {
+            Result r = list.get(i);
+            String detail = switch (r.game()) {
+                case CRASH -> r.detail() < 0 ? "—" : multiple(r.detail());
+                case ROULETTE -> "#" + r.detail();
+                case MINES -> t("mines.safe", r.detail()).getString();
+                default -> t(r.payout() > 0 ? "success" : "loss").getString();
+            };
+            long delta = r.payout() - r.wager();
+            int row = y + HISTORY_ROW * (i - offset);
+            panel(g, left, row, room, HISTORY_ROW - 3, i % 2 == 0 ? BACKGROUND : MUTED);
+            String change = signed(BigInteger.valueOf(delta)) + " EMC";
+            int changeWidth = Math.min(room / 2, font.width(change));
+            draw(g, t(SECTIONS[r.game()]).getString() + " " + detail + "  •  " + format(r.wager()),
+                    left + 5, row + 6, TEXT, room - changeWidth - 16);
+            draw(g, change, left + room - changeWidth - 5, row + 6,
+                    delta >= 0 ? ACCENT : LOSS, changeWidth);
+        }
+    }
+
+    private void drawHome(GuiGraphics g, int left, int top, int room) {
+        centered(g, "ProjectE Gambling", left + room / 2, top - 2, 1.35f, room, TEXT);
+        draw(g, t("home.subtitle").getString(), left, top + 17, SECONDARY, room);
+        int stride = Math.min(42, (h - 127) / 4);
+        int info = y + 76 + stride * 4;
+        panel(g, left, info, room, 45, BACKGROUND);
+        draw(g, t("emc.shortcuts").getString(), left + 6, info + 4, TEXT, room - 12);
+        String[] shortcuts = {"k", "m", "b", "t"};
+        int column = (room - 12) / 2;
+        for (int i = 0; i < shortcuts.length; i++) {
+            draw(g, t("home.shortcut." + shortcuts[i]).getString(),
+                    left + 6 + (i % 2) * column, info + 14 + i / 2 * 10, SECONDARY, column - 2);
+        }
+        draw(g, t("home.example").getString(), left + 6, info + 34, ACCENT, room - 12);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double amount) {
+        if (section == SETTINGS && mx >= body && mx < body + bodyWidth && my >= settingsTop() && my < settingsBottom()) {
+            settingsScroll = Math.max(0, Math.min(settingsMaxScroll(), settingsScroll - (int) Math.signum(amount) * 24));
+            rebuild();
+            return true;
+        }
+        if (section == HISTORY && state != null && mx >= body && mx < body + bodyWidth
+                && my >= y + 34 && my < y + h - 8) {
+            scroll = Math.max(0, Math.min(maxScroll(), scroll - (int)Math.signum(amount)));
+            if (historySlider != null) historySlider.sync();
+            return true;
+        }
+        return super.mouseScrolled(mx, my, amount);
+    }
+
+    private int historyRows() {
+        return Math.max(1, (h - 108) / HISTORY_ROW);
+    }
+
+    private void drawRoulette(GuiGraphics g, int x, int y, int width, long now) {
+        int cell = Math.min(45, (width - 8) / 9);
+        float center = x + width / 2f;
+        int reelLeft = (int) Math.floor(center - 9 * cell / 2f);
+        int reelRight = (int) Math.ceil(center + 9 * cell / 2f);
+        boolean moving = spinning(now);
+        double position = moving ? rouletteStart + rouletteTravel * ease((now - rouletteSpinAt) / (double) rouletteDuration)
+                : Math.max(0, rouletteOutcome);
+        int index = (int) Math.floor(position);
+        panel(g, x, y - 3, width, 33, BACKGROUND);
+        Result settled = visible == null ? null : lastResult(visible, ROULETTE);
+        boolean hasResult = !moving && settled != null && settled.detail() == rouletteOutcome;
+        float glow = resultGlow.amount(ROULETTE, now, true);
+        if (hasResult) GamblingShapes.glow(g, center - cell / 2f + 2, y + 1, cell - 4, 24,
+                GamblingShapes.BUTTON, resultGlow.color(), glow);
+        g.enableScissor(reelLeft, y, reelRight, y + 26);
+        try {
+            for (int step = -5; step <= 5; step++) {
+                int pocket = index + step;
+                int number = Math.floorMod(pocket, ROULETTE_POCKETS);
+                float left = (float) (center + (pocket - position) * cell - cell / 2.0);
+                int tile = hasResult && step == 0
+                        ? settled.outcome() > 0 ? 0xFF20553F : settled.outcome() < 0 ? 0xFF70313D : MUTED
+                        : number % 2 == 0 ? MUTED : PANEL;
+                g.pose().pushPose();
+                g.pose().translate(left, 0, 0);
+                panel(g, 2, y + 1, cell - 4, 24, tile);
+                if (hasResult && step == 0 && glow > 0) {
+                    g.pose().translate(cell / 2f, y + 13, 0);
+                    g.pose().scale(1 + 0.22f * glow, 1 + 0.22f * glow, 1);
+                    g.pose().translate(-cell / 2f, -y - 13, 0);
+                }
+                g.drawCenteredString(font, !moving && rouletteOutcome < 0 && step == 0
+                        ? "?" : Integer.toString(number), cell / 2, y + 9, TEXT);
+                g.pose().popPose();
+            }
+        } finally {
+            g.disableScissor();
+        }
+        GamblingPlots.roulettePointers(g, center, y + 1, y + 25);
+    }
+
+    private int crashColor(long now, int target, boolean animated) {
+        float progress = animated ? (float) ease((now - crashColorAt) / 260.0) : 1;
+        int current = mix(crashColorFrom, crashColorTo, progress);
+        if (target == crashColorTo) return current;
+        crashColorFrom = current;
+        crashColorTo = target;
+        crashColorAt = now;
+        return animated ? current : target;
+    }
+
+    private void crashChart(GuiGraphics g, int x, int y, int w, int h, int at, int color, long now, boolean animated) {
+        panel(g, x, y, w, h, BACKGROUND);
+        boolean active = running();
+        if (!animated || crashFrame == 0 || active && !crashWasRunning) {
+            crashVisual = at;
+        } else {
+            crashVisual += (at - crashVisual) * -Math.expm1(-(now - crashFrame) / 55.0);
+        }
+        crashWasRunning = active;
+        crashFrame = now;
+
+        double multiplier = Math.max(1, crashVisual / 100);
+        int step = (int) Math.ceil(Math.max(1, (Math.max(multiplier, at / 100.0) - 1) / 3));
+        int ceiling = 1 + 4 * step;
+        int x0 = x + 30, x1 = x + w - 8, y0 = y + h - 8;
+        int plotHeight = h - 16;
+        for (int i = 0; i <= 4; i++) {
+            int lineY = y0 - plotHeight * i / 4;
+            g.hLine(x0, x1, lineY, mix(BACKGROUND, MUTED, 0.55f));
+            g.drawString(font, "x" + (1 + i * step), x + 5, lineY - 4, SECONDARY);
+        }
+        double end = Math.log(multiplier) / Math.log(ceiling);
+        float glow = resultGlow.amount(CRASH, now, animated);
+        GamblingPlots.curve(g, x0, y0, x1 - x0, plotHeight, ceiling, end, color, resultGlow.color(), glow);
+
+        int center = x + w / 2;
+        String label = multiple(at);
+        float labelScale = Math.min(2.4f, (float) (w - 18) / font.width(label));
+        double labelEdge = center + font.width(label) * labelScale / 2 + 7;
+        double edgeFraction = Math.min(end, Math.max(0, (labelEdge - x0) / Math.max(1, x1 - x0)));
+        int labelY = (int) Math.min(y + h / 2 - 10, GamblingPlots.curveY(y0, plotHeight, ceiling, edgeFraction)
+                - labelScale * font.lineHeight - 6);
+        glowingText(g, label, center, Math.max(y + 3, labelY), labelScale, w - 18, color,
+                glow > 0 ? resultGlow.color() : color, 0.45f + glow * 0.75f);
+    }
+
+    private void drawUpgrader(GuiGraphics g, int left, int top, int width, int controls, long now, boolean anim) {
+        long stake = number(wager), targetPayout = number(target);
+        double chance = state != null && stake > 0 && targetPayout > stake
+                ? GamblingRules.upgradeChance(stake, targetPayout, state.limits().rtp()) : 0;
+        long elapsed = now - upgradeSpinAt;
+        boolean showingRoll = upgradeSpinAt != 0 && elapsed < (upgradeDuration + UPGRADE_RESULT_HOLD);
+        boolean spinning = showingRoll && anim && elapsed < upgradeDuration;
+        boolean result = showingRoll && !spinning && roundReveal.pending() == null;
+        double shownChance = showingRoll ? upgradeChanceAtBet : chance;
+        if (!anim || dialFrame == 0) dialChance = shownChance;
+        else dialChance += (shownChance - dialChance) * -Math.expm1(-(now - dialFrame) / 85.0);
+        if (Math.abs(dialChance - shownChance) < 0.000001) dialChance = shownChance;
+        dialFrame = now;
+
+        int grade = GamblingRules.upgradeGrade(shownChance);
+        int color = UPGRADE_COLORS[grade];
+        int resultColor = upgradeWon ? WIN : LOSS;
+        double spinProgress = anim ? Math.min(1, elapsed / (double) upgradeDuration) : 1;
+        int radius = 62;
+        float wheelScale = Math.min(1.5f, Math.min(width - 8, controls - top - 8) / 150f);
+        float cx = left + width / 2f, cy = top + (controls - top) / 2f;
+        if (wheelScale > 0) {
+            if (showingRoll) {
+                double eased = spinProgress * spinProgress * (3 - 2 * spinProgress);
+                dialPointer = spinFrom + (spinTo - spinFrom) * eased;
+            } else {
+                dialPointer = 0.5 + dialChance / 2;
+            }
+            double resultAge = anim ? Math.max(0, elapsed - upgradeDuration) : 400;
+            float tint = result ? (float) ease(resultAge / 360.0) : 0;
+            float flash = result ? resultGlow.amount(UPGRADER, now, anim) : 0;
+            g.pose().pushPose();
+            g.pose().translate(cx, cy, 0);
+            g.pose().scale(wheelScale, wheelScale, 1);
+            try {
+                GamblingPlots.dial(g, 0, 0, radius, dialChance, dialPointer, resultColor, flash);
+
+                float scale = 1.95f * (1 + flash * 0.19f);
+                int ink = mix(TEXT, resultColor, tint);
+                int glow = result ? mix(color, resultColor, tint) : color;
+                glowingText(g, percent(showingRoll ? shownChance : dialChance), 0, -11, scale, radius * 2 - 24,
+                        ink, glow, 0.42f + flash * 0.52f);
+                String status = spinning ? "upgrade.rolling" : result ? (upgradeWon ? "success" : "loss")
+                        : "upgrade.grade." + UPGRADE_GRADES[grade];
+                if (result) glowingText(g, t(status).getString(), 0, 8, 1, radius * 2 - 21, ink, resultColor, .20f + flash * .23f);
+                else centered(g, t(status).getString(), 0, 8, 1f, radius * 2 - 21, color);
+            } finally {
+                g.pose().popPose();
+            }
+        }
+    }
+
+    private void glowingText(GuiGraphics g, String label, int x, int y, float size, int width,
+                             int ink, int glow, float strength) {
+        int measured = Math.max(1, font.width(label));
+        float scale = Math.min(size, (float) width / measured);
+        g.pose().pushPose();
+        try {
+            g.pose().translate(x, y, 0);
+            int glowColor = GamblingMesh.alpha(glow, (int) (strength * 28));
+            for (int i = 0; i < 8; i++) {
+                double angle = i * Math.PI / 4;
+                g.pose().pushPose();
+                g.pose().translate(1.05 * Math.cos(angle), 1.05 * Math.sin(angle), 0);
+                g.pose().scale(scale, scale, 1);
+                g.drawString(font, label, -measured / 2, 0, glowColor, false);
+                g.pose().popPose();
+            }
+            g.pose().scale(scale, scale, 1);
+            g.drawString(font, label, -measured / 2, 0, ink, false);
+        } finally {
+            g.pose().popPose();
+        }
+    }
+
+    private void drawStatistics(GuiGraphics g, int x, int y, int width, int mx, int my) {
+        Totals stats = visible.gameTotals().get(statsFilter);
+        BigInteger turnover = new BigInteger(stats.turnover()), paid = new BigInteger(stats.paid()), net = new BigInteger(stats.net());
+        double wins = stats.rounds() == 0 ? 0 : (double) stats.wins() / stats.rounds();
+        double losses = stats.rounds() == 0 ? 0 : (double) stats.losses() / stats.rounds();
+        String[] labels = {"stats.label.turnover", "stats.label.paid", "stats.label.net",
+                "stats.label.rounds", "stats.label.wins", "stats.label.rate"};
+        String[] icons = {"↔", "↓", "±", "#", "+", "%"};
+        String[] values = {format(turnover) + " EMC", format(paid) + " EMC", signed(net) + " EMC",
+                format(stats.rounds()), format(stats.wins()), percent(wins)};
+        int[] colors = {ACCENT, ACCENT, net.signum() > 0 ? WIN : net.signum() < 0 ? LOSS : TEXT, TEXT, WIN, WIN};
+        int columns = width >= 320 ? 3 : 2;
+        int gap = 6;
+        int cardWidth = (width - (columns - 1) * gap) / columns;
+        int rows = 6 / columns;
+        int cardHeight = Math.min(54, (h - 133 - (stats.partial() ? 13 : 0)) / rows);
+        for (int i = 0; i < labels.length; i++) {
+            int left = x + i % columns * (cardWidth + gap);
+            int top = y + i / columns * (cardHeight + gap);
+            panel(g, left, top, cardWidth, cardHeight, BACKGROUND);
+            boolean roomy = cardHeight >= 40;
+            int labelY = top + (roomy ? 5 : 3);
+            g.drawString(font, icons[i], left + 6, labelY, colors[i]);
+            String name = t(labels[i]).getString();
+            draw(g, name, left + 17, labelY, SECONDARY, cardWidth - 22);
+            int offset = roomy ? 19 : 12;
+            float scale = roomy ? 1.5f : 1.05f;
+            String value = values[i];
+            if (i < 3) {
+                BigInteger amount = i == 0 ? turnover : i == 1 ? paid : net;
+                value = EmcFormatter.format(amount, EmcFormatter.Mode.STATISTICS, decimalComma());
+                if (i == 2 && amount.signum() > 0) value = "+" + value;
+                centered(g, "EMC", left + cardWidth / 2, top + (roomy ? 34 : 22),
+                        roomy ? .60f : .53f, cardWidth - 12, SECONDARY);
+            }
+            centered(g, value, left + cardWidth / 2, top + offset, scale, cardWidth - 12, colors[i]);
+            if (mx >= left && mx < left + cardWidth && my >= top && my < top + cardHeight) {
+                setTooltipForNextRenderPass(font.split(Component.literal(name + " · " + values[i]), Math.min(260, this.width - 16)),
+                        DefaultTooltipPositioner.INSTANCE, false);
+            }
+        }
+
+        int barY = y + rows * (cardHeight + gap) + 1;
+        GamblingShapes.rect(g, x, barY, width, 8, 4, MUTED);
+        int winWidth = (int) Math.round(wins * width), loseWidth = (int) Math.round(losses * width);
+        statsSegment(g, x, barY, width, x, x + winWidth, 0xFF409D72);
+        statsSegment(g, x, barY, width, x + winWidth, Math.min(x + width, x + winWidth + loseWidth), 0xFFAE5464);
+        draw(g, t("wins", format(stats.wins())).getString(), x, barY + 13, WIN, width / 2);
+        String lossesText = t("stats.losses", (stats.partial() && statsFilter == 0 ? "≥" : "") + format(stats.losses())).getString();
+        draw(g, lossesText, x + width / 2, barY + 13, LOSS, width - width / 2);
+        if (stats.partial()) draw(g, t(statsFilter == 0 ? "stats.partial.all" : "stats.partial.game").getString(),
+                x, barY + 25, SECONDARY, width);
+    }
+
+    private static void statsSegment(GuiGraphics g, int x, int y, int width, int from, int to, int color) {
+        if (to <= from) return;
+        g.enableScissor(from, y - 1, to, y + 9);
+        try {
+            GamblingShapes.rect(g, x, y, width, 8, 4, color);
+        } finally {
+            g.disableScissor();
+        }
+    }
+
+    private boolean decimalComma() {
+        return DecimalFormatSymbols.getInstance(GamblingClient.locale()).getDecimalSeparator() == ',';
+    }
+
+    private void exactTooltip(BigInteger value, boolean signed) {
+        String exact = (signed && value.signum() > 0 ? "+" : "") + EmcFormatter.exact(value);
+        setTooltipForNextRenderPass(font.split(Component.literal(exact + " EMC"), Math.max(80, width - 24)),
+                DefaultTooltipPositioner.INSTANCE, false);
+    }
+
+    private long initialPayout() {
+        long amount = Math.min(GamblingRules.MAX_AMOUNT, number(wager));
+        int factor = autoField != null && autoEnabled().get() ? parseAuto(autoField.getValue()) : -1;
+        return factor >= 101 && factor <= 10_000 ? GamblingRules.multiply(amount, factor, 100) : amount;
+    }
+
+    private void drawPayout(GuiGraphics g, int x, int width, long emc, int mx, int my) {
+        int center = x + width / 2;
+        int titleHeight = font.lineHeight;
+        var title = font.split(t("potential"), width - 8);
+        int digitsScale = width >= 105 ? 2 : 1;
+        int cardHeight = 8 + title.size() * titleHeight + font.lineHeight * (digitsScale + 1) + 5;
+        int y = actionY() - 4 - cardHeight;
+        panel(g, x, y, width, cardHeight, 0xFF142536);
+        int textY = y + 4;
+        for (var line : title) {
+            g.drawString(font, line, center - font.width(line) / 2, textY, SECONDARY);
+            textY += titleHeight;
+        }
+        textY += 2;
+        BigInteger value = BigInteger.valueOf(emc);
+        String amount = EmcFormatter.exact(value);
+        if (font.width(amount) > width - 8) amount = EmcFormatter.format(value, EmcFormatter.Mode.STATISTICS, decimalComma());
+        if (font.width(amount) * digitsScale > width - 8) digitsScale = 1;
+        centered(g, amount, center, textY, digitsScale, Math.max(width - 8, font.width(amount)), WIN);
+        g.drawCenteredString(font, "EMC", center, y + cardHeight - font.lineHeight - 4, SECONDARY);
+        if (mx >= x && mx < x + width && my >= y && my < y + cardHeight) exactTooltip(value, false);
+    }
+
+    private void drawAutoPanel(GuiGraphics g, int x, int width) {
+        panel(g, x, autoY(), width, bottom - autoY(), BACKGROUND);
+        draw(g, t("auto").getString(), x + 5, autoY() + 2, SECONDARY, width - 10);
+        g.drawString(font, "×", x + width - 12, autoY() + 17, autoEnabled().get() ? TEXT : SECONDARY);
+    }
+
+    private void drawMineAutoPanel(GuiGraphics g, int x, int width) {
+        panel(g, x, autoY(), width, bottom - autoY(), BACKGROUND);
+        String title = t("mines.auto.title").getString();
+        int space = mineOpenToggle.getX() - x - 9;
+        centered(g, title, x + 5 + space / 2, autoY() + 8, 1, space, SECONDARY);
+    }
+
+    private void drawUpgradeLimit(GuiGraphics g, int x, int width, int mx, int my) {
+        int y = upgradeChanceY() - upgradeCardHeight() - 2;
+        int height = upgradeCardHeight();
+        panel(g, x, y, width, height, PANEL);
+        String title = t("upgrade.limit.label").getString();
+        centered(g, title, x + width / 2, y + 2, .92f, width - 8, SECONDARY);
+        BigInteger amount = state == null ? BigInteger.ZERO : BigInteger.valueOf(upgradeLimit(number(wager)));
+        String text = state == null ? "—" : EmcFormatter.format(amount, EmcFormatter.Mode.STATISTICS, decimalComma()) + " EMC";
+        int ink = number(target) > 0 && BigInteger.valueOf(number(target)).compareTo(amount) > 0 ? LOSS : ACCENT;
+        centered(g, text, x + width / 2, y + (height > 20 ? 14 : 11), 1, width - 8, ink);
+        if (state != null && mx >= x && mx < x + width && my >= y && my < y + height) exactTooltip(amount, false);
+    }
+
+    private void drawRouletteResult(GuiGraphics g, int left, int top, int room, long now) {
+        int available = rouletteChoicesY() - 4 - top;
+        int height = Math.min(105, available);
+        if (height < 30) return;
+        int width = Math.min(300, Math.max(100, room * 3 / 4));
+        int x = left + (room - width) / 2, y = top + (available - height) / 2;
+        int center = x + width / 2;
+        boolean compact = height < 48;
+        GamblingShapes.outline(g, x, y, width, height, GamblingShapes.PANEL, 0xFF38526A, BACKGROUND);
+        String title = t("roulette.result").getString();
+        int titleY = y + (compact ? 3 : 9);
+        int half = font.width(title) / 2;
+        int ext = Math.min(44, Math.max(0, width / 2 - half - 16));
+        if (ext > 0) {
+            GamblingShapes.rect(g, center - half - 6 - ext, titleY + 4, ext, 1, .5f, MUTED);
+            GamblingShapes.rect(g, center + half + 6, titleY + 4, ext, 1, .5f, MUTED);
+        }
+        centered(g, title, center, titleY, 1, width - 12, SECONDARY);
+        if (rouletteCard == null) return;
+        double hide = rouletteHiddenAt == 0 ? 1 : 1 - ease((now - rouletteHiddenAt) / 160.0);
+        long visibleTime = rouletteShownAt == 0 ? 1000 : now - rouletteShownAt;
+        if (hide <= 0) return;
+
+        int ink = rouletteCard.outcome() > 0 ? WIN : rouletteCard.outcome() < 0 ? LOSS : SECONDARY;
+        int numberY = y + (compact ? 12 : 21);
+        int lineY = y + height - (compact ? 11 : 22);
+        float scale = Math.min(3.6f, Math.max(1f, (lineY - numberY - 2) / (float) font.lineHeight));
+        resultText(g, Integer.toString(rouletteCard.detail()), center, numberY, scale, width - 16, ink,
+                hide * ease(visibleTime / 200.0));
+        double line = width * .24 * hide * ease((visibleTime - 70) / 340.0);
+        if (line > .25) GamblingShapes.rect(g, (float) (center - line), lineY, (float) (2 * line), 2, 1, ink);
+        String net = signed(BigInteger.valueOf(rouletteCard.payout() - rouletteCard.wager())) + " EMC";
+        resultText(g, net, center, lineY + (compact ? 3 : 7), compact ? .88f : 1.33f,
+                width - 16, ink, hide * ease((visibleTime - 240) / 200.0));
+    }
+
+    private void resultText(GuiGraphics g, String text, int x, int y, float scale, int width, int ink, double opacity) {
+        int alpha = (int) (255 * opacity);
+        if (alpha >= 5) centered(g, text, x, y, scale, width, GamblingMesh.alpha(ink, alpha));
+    }
+
+    private void centered(GuiGraphics g, String text, int x, int y, float maxScale, int maxWidth, int color) {
+        int measured = Math.max(1, font.width(text));
+        float scale = Math.min(maxScale, (float) maxWidth / measured);
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(scale, scale, 1);
+        g.drawString(font, text, -measured / 2, 0, color);
+        g.pose().popPose();
+    }
+
+    private BigInteger animatedBalance(long now) {
+        long numerator = (long)(ease((now - balanceAt) / (double) TRANSITION) * 1000);
+        return balanceFrom.add(balanceTo.subtract(balanceFrom).multiply(BigInteger.valueOf(numerator))
+                .divide(BigInteger.valueOf(1000)));
+    }
+
+    private void draw(GuiGraphics g, String text, int x, int y, int color, int max) {
+        g.drawString(font, truncate(text, max), x, y, color);
+    }
+
+    private String truncate(String text, int max) {
+        return font.width(text) <= max ? text : font.plainSubstrByWidth(text, Math.max(0, max - 7)) + "…";
+    }
+
+    static String format(Object value) { return EmcFormatter.exact(value); }
+    static String signed(BigInteger value) { return (value.signum() > 0 ? "+" : "") + format(value); }
+    private static String multiple(int at) { return String.format(Locale.ROOT, "%.2f×", at / 100.0); }
+    private static String percent(double n) { return String.format(GamblingClient.locale(), "%.2f%%", n * 100); }
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        if (section == SETTINGS && x >= body && x < body + bodyWidth && y >= this.y + 34
+                && (y < settingsTop() || y >= settingsBottom())) return false;
+        return closing == 0 && super.mouseClicked(x, y, button);
+    }
+
+    @Override
+    public void onClose() {
+        mineAuto.stop();
+        stopResultSound();
+        if (closing == 0) closing = Util.getMillis();
+    }
+
+    @Override
+    public void removed() {
+        mineAuto.stop();
+        stopResultSound();
+    }
+
+    @Override
+    public boolean isPauseScreen() { return false; }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+

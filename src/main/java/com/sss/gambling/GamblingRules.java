@@ -1,0 +1,121 @@
+package com.sss.gambling;
+
+import java.math.BigInteger;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+final class GamblingRules {
+    static final int SCALE = 10_000;
+    static final int HUNDREDTHS = 100;
+    static final long MAX_AMOUNT = 1_000_000_000_000L;
+    static final long MAX_INPUT = 100 * MAX_AMOUNT;
+    private static final Pattern EMC_INPUT = Pattern.compile("(\\d+(?:[.,]\\d+)?)(kk|[kmbt])?");
+    static final int ROULETTE_CHOICES = 6;
+    static final int MINE_CELLS = 25;
+    private static final double CRASH_DOUBLING_MS = 7500;
+
+    static long multiply(long wager, int numerator, int denominator) {
+        return BigInteger.valueOf(wager).multiply(BigInteger.valueOf(numerator))
+                .divide(BigInteger.valueOf(denominator)).longValueExact();
+    }
+
+    static long parseEmc(String text) {
+        var match = EMC_INPUT.matcher(text.toLowerCase(Locale.ROOT));
+        if (!match.matches()) return 0;
+        int exponent = switch (match.group(2) == null ? "" : match.group(2)) {
+            case "k" -> 3;
+            case "kk", "m" -> 6;
+            case "b" -> 9;
+            case "t" -> 12;
+            default -> 0;
+        };
+        try {
+            long value = new BigDecimal(match.group(1).replace(',', '.')).scaleByPowerOfTen(exponent).longValueExact();
+            return value <= MAX_INPUT ? value : 0;
+        } catch (ArithmeticException ignored) {
+            return 0;
+        }
+    }
+
+    static boolean rouletteWins(int result, int choice) {
+        if (result < 0 || result > 36 || choice < 0 || choice >= ROULETTE_CHOICES) return false;
+        if (choice == 2) return result == 0;
+        if (result == 0) return false;
+        return choice < 2 ? result % 2 == choice : (result - 1) / 12 == choice - 3;
+    }
+
+    static int rouletteWinningPockets(int choice) {
+        return choice < 2 ? 18 : choice == 2 ? 1 : 12;
+    }
+
+    static long roulettePayout(long wager, int rtp, int choice) {
+        return multiply(wager, rtp * 37, SCALE * rouletteWinningPockets(choice));
+    }
+
+    static double upgradeChance(long wager, long target, int rtp) {
+        return (wager * rtp) / (double) (target * SCALE);
+    }
+
+    static long upgradeTarget(long wager, int chancePercent, int rtp) {
+        if (wager <= 0 || wager > MAX_AMOUNT) return 0;
+        long max = upgradePayoutLimit(wager, rtp);
+        if (max <= wager) return 0;
+        long rounded = BigDecimal.valueOf(wager * rtp)
+                .divide(BigDecimal.valueOf(chancePercent * 100L), 0, RoundingMode.HALF_UP).longValueExact();
+        return Math.max(wager + 1, Math.min(max, rounded));
+    }
+
+    static boolean validAutoTarget(long target, int cap) {
+        return target == 0 || target >= 101 && target <= cap;
+    }
+
+    static boolean crashAutoReached(int now, int point, int target) {
+        return target > 0 && now >= target && point >= target;
+    }
+
+
+    static long upgradePayoutLimit(long wager, int rtp) {
+        // A 1% minimum chance means payout <= wager * RTP * 100.
+        int numerator = Math.min(SCALE, rtp);
+        return multiply(wager, numerator, SCALE / 100);
+    }
+
+    static int upgradeGrade(double chance) {
+        if (chance < 0.05) return 0;
+        if (chance < 0.35) return 1;
+        if (chance <= 0.65) return 2;
+        if (chance <= 0.85) return 3;
+        return 4;
+    }
+
+    static int crashPoint(double sample, int rtp, int cap) {
+        return (int) Math.min(cap, Math.floor((double) rtp / SCALE * HUNDREDTHS / sample));
+    }
+
+    static int crashAt(long millis) {
+        return (int) Math.min(10_000, 100 * Math.pow(2, Math.max(0, millis) / CRASH_DOUBLING_MS));
+    }
+
+    static int minesMask(java.util.random.RandomGenerator random, int mines) {
+        int mask = 0;
+        while (Integer.bitCount(mask) < mines) mask |= 1 << random.nextInt(MINE_CELLS);
+        return mask;
+    }
+
+    static long minesPayout(long wager, int mines, int picks, int rtp) {
+        BigInteger numerator = BigInteger.valueOf(wager).multiply(BigInteger.valueOf(rtp));
+        BigInteger denominator = BigInteger.valueOf(SCALE);
+        for (int i = 0; i < picks; i++) {
+            numerator = numerator.multiply(BigInteger.valueOf(MINE_CELLS - i));
+            denominator = denominator.multiply(BigInteger.valueOf(MINE_CELLS - mines - i));
+        }
+        return numerator.divide(denominator).longValueExact();
+    }
+
+    private GamblingRules() {}
+}
+
+
+
