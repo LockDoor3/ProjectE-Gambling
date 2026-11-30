@@ -1,6 +1,6 @@
-# ProjectE Gambling · Game Guide
+# Project Gambling · Game Guide
 
-[← ProjectE Gambling](README.md) · [Русский README](README.ru.md)
+[← Project Gambling](README.md) · [Русский README](README.ru.md)
 
 ## Installation
 

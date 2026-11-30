@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="src/main/resources/logo.png" alt="ProjectE Gambling logo" width="160" height="160">
+  <img src="src/main/resources/logo.png" alt="Project Gambling logo" width="160" height="160">
 </p>
 
 <p align="center"><strong>English</strong> · <a href="README.ru.md">Русский</a></p>
 
-<h1 align="center">ProjectE Gambling</h1>
+<h1 align="center">Project Gambling</h1>
 
 <p align="center">Four animated EMC minigames in your ProjectE Transmutation Table or Tablet.</p>
 
@@ -23,7 +23,7 @@
 
 ## Quick start
 
-1. Download [ProjectE Gambling on CurseForge][curseforge] and [ProjectE PE1.0.1][projecte].
+1. Download [Project Gambling on CurseForge][curseforge] and [ProjectE PE1.0.1][projecte].
 2. Install both JARs in the `mods/` folder of a **Minecraft 1.20.1** profile running **Java 17** and **Forge 47.4.28 or newer in the 47.x series**.
 3. Open a **Transmutation Table** or **Transmutation Tablet** and select **Gambling**.
 
@@ -61,7 +61,7 @@ The interface is available in English, Russian, German, French, Spanish, Brazili
 
 Put `ProjectE-1.20.1-PE1.0.1.jar` in `libs/`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS. The JAR is written to `build/libs/`. Run `gamblingMathTest` for gameplay regression checks or `checkLocales` to verify translation keys.
 
-The source code is licensed under the [MIT License](LICENSE). Maintained by **SSS_Loc**. ProjectE Gambling is an independent add-on for ProjectE.
+The source code is licensed under the [MIT License](LICENSE). Maintained by **SSS_Loc**. Project Gambling is an independent, unofficial add-on for ProjectE and is unaffiliated with the ProjectE developers.
 
 [curseforge]: https://www.curseforge.com/minecraft/mc-mods/projecte-gambling
 [projecte]: https://www.curseforge.com/minecraft/mc-mods/projecte/files/4901949

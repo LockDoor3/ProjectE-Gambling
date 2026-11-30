@@ -30,9 +30,9 @@ final class LegacyMigration {
             for (var value : values) importValue(spec, source, value);
             marker.set(true);
             spec.save();
-            LOG.info("Imported legacy ProjectE Gambling {} settings", config.getType());
+            LOG.info("Imported legacy Project Gambling {} settings", config.getType());
         } catch (IOException | RuntimeException e) {
-            LOG.warn("Could not import legacy ProjectE Gambling settings from {}", old.getFileName(), e);
+            LOG.warn("Could not import legacy Project Gambling settings from {}", old.getFileName(), e);
         }
     }
 

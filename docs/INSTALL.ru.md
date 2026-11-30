@@ -1,4 +1,4 @@
-[← ProjectE Gambling](../README.ru.md) · [English](INSTALL.md)
+[← Project Gambling](../README.ru.md) · [English](INSTALL.md)
 
 # Установка
 
@@ -10,7 +10,7 @@
 | Java | **17** |
 | Forge | **47.4.28 или новее в ветке 47.x** · [Скачать Forge][forge] |
 | ProjectE | **PE1.0.1 для Minecraft 1.20.1** · [Скачать ProjectE][projecte] |
-| ProjectE Gambling | **1.0.0** · [Скачать с CurseForge][curseforge] |
+| Project Gambling | **1.0.0** · [Скачать с CurseForge][curseforge] |
 
 Скачай оба мода отдельно. Файл аддона называется `projecte_gambling-1.0.0.jar`.
 
@@ -39,7 +39,7 @@ Forge создаёт конфиг в папке каждого мира по п�
 
 ## Если кнопка не появилась
 
-- Проверь список **«Моды»** в главном меню Minecraft. В нём должны быть **ProjectE** и **ProjectE Gambling**.
+- Проверь список **«Моды»** в главном меню Minecraft. В нём должны быть **ProjectE** и **Project Gambling**.
 - Проверь, что оба JAR лежат в папке `mods/` активного профиля и что версия Forge подходит по таблице выше.
 
 [forge]: https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.1.html

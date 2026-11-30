@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="src/main/resources/logo.png" alt="Логотип ProjectE Gambling" width="160" height="160">
+  <img src="src/main/resources/logo.png" alt="Логотип Project Gambling" width="160" height="160">
 </p>
 
 <p align="center"><a href="README.md">English</a> · <strong>Русский</strong></p>
 
-<h1 align="center">ProjectE Gambling</h1>
+<h1 align="center">Project Gambling</h1>
 
 <p align="center">Четыре мини-игры на EMC прямо в столе или планшете трансмутации ProjectE.</p>
 
@@ -23,7 +23,7 @@
 
 ## Быстрый старт
 
-1. Скачай [ProjectE Gambling с CurseForge][curseforge] и [ProjectE PE1.0.1][projecte].
+1. Скачай [Project Gambling с CurseForge][curseforge] и [ProjectE PE1.0.1][projecte].
 2. Положи оба JAR в папку `mods/` профиля с **Minecraft 1.20.1**, **Java 17** и **Forge 47.4.28 или новее в ветке 47.x**.
 3. Открой **стол** или **планшет трансмутации** и нажми **«Азартные игры»**.
 
@@ -61,7 +61,7 @@
 
 Положи `ProjectE-1.20.1-PE1.0.1.jar` в `libs/`. Запусти `gradlew.bat build` на Windows или `./gradlew build` на Linux и macOS. JAR появится в `build/libs/`. Задача `gamblingMathTest` запускает проверки игровых правил, а `checkLocales` проверяет ключи переводов.
 
-Код распространяется по [лицензии MIT](LICENSE). Автор — **SSS_Loc**. ProjectE Gambling — независимый аддон для ProjectE.
+Код распространяется по [лицензии MIT](LICENSE). Автор — **SSS_Loc**. Project Gambling — независимый неофициальный аддон для ProjectE. Проект не связан с разработчиками ProjectE.
 
 [curseforge]: https://www.curseforge.com/minecraft/mc-mods/projecte-gambling
 [projecte]: https://www.curseforge.com/minecraft/mc-mods/projecte/files/4901949

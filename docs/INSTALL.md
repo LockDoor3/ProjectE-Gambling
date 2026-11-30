@@ -1,4 +1,4 @@
-[← ProjectE Gambling](../README.md) · [Русский](INSTALL.ru.md)
+[← Project Gambling](../README.md) · [Русский](INSTALL.ru.md)
 
 # Installation
 
@@ -10,7 +10,7 @@
 | Java | **17** |
 | Forge | **47.4.28 or later in the 47.x series** · [Forge downloads][forge] |
 | ProjectE | **PE1.0.1 for Minecraft 1.20.1** · [Download ProjectE][projecte] |
-| ProjectE Gambling | **1.0.0** · [Download from CurseForge][curseforge] |
+| Project Gambling | **1.0.0** · [Download from CurseForge][curseforge] |
 
 Download the two mod JARs separately. The Gambling file is named `projecte_gambling-1.0.0.jar`.
 
@@ -39,7 +39,7 @@ To roll back, restore the world backup made before the upgrade.
 
 ## If the button is missing
 
-- Check **Mods** in the Minecraft main menu. Both **ProjectE** and **ProjectE Gambling** should be listed.
+- Check **Mods** in the Minecraft main menu. Both **ProjectE** and **Project Gambling** should be listed.
 - Check that both JARs are in the active profile's `mods/` folder and that the profile uses the Forge version listed above.
 
 [forge]: https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.1.html

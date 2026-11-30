@@ -104,7 +104,7 @@ final class GamblingScreen extends Screen {
     private int crashColorFrom = ACCENT, crashColorTo = ACCENT;
 
     GamblingScreen(GUITransmutation parent) {
-        super(Component.literal("ProjectE Gambling"));
+        super(Component.literal("Project Gambling"));
         this.parent = parent;
     }
 
@@ -1201,7 +1201,7 @@ final class GamblingScreen extends Screen {
     }
 
     private void drawHome(GuiGraphics g, int left, int top, int room) {
-        centered(g, "ProjectE Gambling", left + room / 2, top - 2, 1.35f, room, TEXT);
+        centered(g, "Project Gambling", left + room / 2, top - 2, 1.35f, room, TEXT);
         draw(g, t("home.subtitle").getString(), left, top + 17, SECONDARY, room);
         int stride = Math.min(42, (h - 127) / 4);
         int info = y + 76 + stride * 4;

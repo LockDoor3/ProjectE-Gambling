@@ -344,7 +344,7 @@ public final class GamblingServer {
             data.putString(key + "Invalid", stored);
             data.putString(key, "0");
             data.putBoolean("partialTotals", true);
-            LOG.warn("Recovered malformed ProjectE Gambling counter {}", key);
+            LOG.warn("Recovered malformed Project Gambling counter {}", key);
             return BigInteger.ZERO;
         }
     }

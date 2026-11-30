@@ -1,4 +1,4 @@
-# Changelog
+# Project Gambling Changelog
 
 This changelog follows Keep a Changelog and Semantic Versioning.
 

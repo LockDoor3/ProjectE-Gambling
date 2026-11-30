@@ -1,12 +1,12 @@
 # CurseForge submission
 
-[ProjectE Gambling on CurseForge](https://www.curseforge.com/minecraft/mc-mods/projecte-gambling) · [GitHub repository](https://github.com/LockDoor3/ProjectE-Gambling)
+[Project Gambling on CurseForge](https://www.curseforge.com/minecraft/mc-mods/projecte-gambling) · [GitHub repository](https://github.com/LockDoor3/ProjectE-Gambling)
 
 ## File metadata
 
 | Field | Value |
 | --- | --- |
-| Project name | ProjectE Gambling |
+| Project name | Project Gambling |
 | File | `projecte_gambling-1.0.0.jar` |
 | Game version | Minecraft 1.20.1 |
 | Mod loader | Forge |
