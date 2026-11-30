@@ -1,75 +1,68 @@
 <p align="center">
-  <img src="src/main/resources/logo.png" alt="Project E Gambling Logo" width="160" height="160">
+  <img src="src/main/resources/logo.png" alt="ProjectE Gambling logo" width="160" height="160">
 </p>
 
-# ProjectE Gambling
+<p align="center"><strong>English</strong> · <a href="README.ru.md">Русский</a></p>
 
-## Overview
+<h1 align="center">ProjectE Gambling</h1>
 
-ProjectE Gambling adds four animated minigames to the ProjectE transmutation interface. It uses the player's existing, in-game EMC balance. The mod offers no real-money bets, purchases, or payouts.
+<p align="center">Four animated EMC minigames in your ProjectE Transmutation Table or Tablet.</p>
 
-## Features
+<p align="center">
+  <a href="https://www.curseforge.com/minecraft/mc-mods/projecte-gambling"><img src="https://img.shields.io/badge/CurseForge-Download-F16436?style=for-the-badge&amp;logo=curseforge&amp;logoColor=white" alt="Download on CurseForge"></a>
+  <a href="https://github.com/LockDoor3/ProjectE-Gambling"><img src="https://img.shields.io/badge/GitHub-Source-24292F?style=for-the-badge&amp;logo=github" alt="Source on GitHub"></a>
+</p>
 
-- Server-authoritative wagers, outcomes, and payouts.
-- Shared and per-game history and statistics with filters.
-- Optional result sounds, adjustable Roulette and Upgrader animation speeds, and EMC input shortcuts.
-- Crash auto cash-out and sequential opening of random closed Mines tiles.
+<p align="center">
+  <img src="https://img.shields.io/badge/Minecraft-1.20.1-4D7C36?style=flat-square" alt="Minecraft 1.20.1">
+  <img src="https://img.shields.io/badge/Forge-47.4.28%2B-E09542?style=flat-square" alt="Forge 47.4.28 or later in the 47.x series">
+  <img src="https://img.shields.io/badge/Java-17-C55530?style=flat-square" alt="Java 17">
+  <img src="https://img.shields.io/badge/Release-1.0.0-8652C7?style=flat-square" alt="Version 1.0.0">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238357?style=flat-square" alt="MIT License"></a>
+</p>
 
-## Minigames
+## Quick start
 
-### Crash
+1. Download [ProjectE Gambling on CurseForge][curseforge] and [ProjectE PE1.0.1][projecte].
+2. Install both JARs in the `mods/` folder of a **Minecraft 1.20.1** profile running **Java 17** and **Forge 47.4.28 or newer in the 47.x series**.
+3. Open a **Transmutation Table** or **Transmutation Tablet** and select **Gambling**.
 
-Cash out before the multiplier crashes. An optional target automatically cashes out if the server reaches it. Manual cash-out is available during a round.
+See the [installation guide](docs/INSTALL.md) for singleplayer, dedicated servers, and upgrades from older builds.
 
-### Roulette
+> All wagers and payouts use in-game EMC only.
 
-Bet on even, odd, zero, or one of three dozen ranges. The reel stops at the server-selected number and shows the round's net result.
+## Four ways to play
 
-### Upgrader
+| Game | How it works |
+| --- | --- |
+| **Crash** | Watch the multiplier climb and cash out before the crash. Set an optional auto cash-out target. |
+| **Roulette** | Bet on even, odd, zero, or one of the three dozens. The reel lands on the confirmed number and shows your net result. |
+| **Upgrader** | Set a target payout and see your chance of success before betting. Use a probability or multiplier preset to fill the target. |
+| **Mines** | Set 1–24 mines on a 5×5 board. Open safe tiles to raise the multiplier, then cash out. Auto-open can pick one tile at a time. |
 
-Enter a wager and desired payout. The displayed chance depends on the wager, payout, and server RTP. Use the multiplier or probability presets to fill the payout field.
+## History, settings, and languages
 
-### Mines
+- **History and statistics** — review the last 50 rounds and filter by game. Statistics include total wagered, total paid out, net result, and win rate.
+- **EMC shortcuts** — enter a wager as `1k`, `1kk` or `1m`, `1b`, or `1t`. Decimal shortcuts such as `1.5k` work when they resolve to whole EMC.
+- **Interface settings** — adjust Roulette and Upgrader spin durations and result sound volume. Choose the interface language in Minecraft.
 
-Open safe tiles on a 5×5 board and cash out before hitting a mine. Choose 1–24 mines. Optional auto-open picks one unopened tile at a time and waits for confirmation. It stops on a mine, manual cash-out, or cancellation.
+The interface is available in English, Russian, German, French, Spanish, Brazilian Portuguese, Simplified and Traditional Chinese, Japanese, Korean, Polish, Ukrainian, Italian, Turkish, and Czech.
 
-## Requirements
+## Documentation
 
-- Minecraft 1.20.1
-- Forge 47.4.28 or later within Forge 47
-- Java 17
-- ProjectE 1.20.1 PE1.0.1, installed separately
+| Document | What you'll find |
+| --- | --- |
+| [Installation](docs/INSTALL.md) | Downloads, version requirements, client and server setup, and upgrades |
+| [Game guide](GUIDE.md) | Game rules, controls, EMC shortcuts, and server configuration |
+| [Changelog](CHANGELOG.md) | Changes in release 1.0.0 |
+| [Third-party notices](THIRD-PARTY.md) | Information about audio assets and dependencies |
 
-## Installation
+### For developers
 
-Place `projecte_gambling-1.0.0.jar` and ProjectE in `mods`. For multiplayer, install matching versions on the client and server. Open a Transmutation Table or Tablet and select **ProjectE Gambling**.
+Put `ProjectE-1.20.1-PE1.0.1.jar` in `libs/`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS. The JAR is written to `build/libs/`. Run `gamblingMathTest` for gameplay regression checks or `checkLocales` to verify translation keys.
 
-If upgrading from a development build, back up your world and move the older add-on JAR out of `mods`. On first load, the release migrates compatible legacy config values and each player's existing statistics and history to the new mod ID. The new config's nondefault values take precedence. Use the backup if you need to return to an older build.
+The source code is licensed under the [MIT License](LICENSE). Maintained by **SSS_Loc**. ProjectE Gambling is an independent add-on for ProjectE.
 
-## Configuration
-
-Forge creates `<world>/serverconfig/projecte_gambling-server.toml` with game toggles, RTP, wager limits, a multiplier cap, and a cooldown. Default RTP is 95%. Default wagers range from 100 to 10,000,000 EMC. The client config at `config/projecte_gambling-client.toml` stores sound, animation, and Crash auto cash-out preferences.
-
-## Commands and Permissions
-
-- `/projecte_gambling set minlimit <amount>`
-- `/projecte_gambling set maxlimit <amount>`
-
-Commands require permission level 2 or higher and validate the relationship between the minimum and maximum limits. Values are saved to the server config.
-
-## Supported Languages
-
-English, Russian, German, French, Spanish, Brazilian Portuguese, Simplified Chinese, Traditional Chinese, Japanese, Korean, Polish, Ukrainian, Italian, Turkish, and Czech. The mod follows Minecraft's language selection. English is the fallback.
-
-## Building from Source
-
-Place `ProjectE-1.20.1-PE1.0.1.jar` in `libs/`. Build with `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS. The JAR is written to `build/libs/`. The `gamblingMathTest` task runs the deterministic gameplay and release regression checks.
-
-## License
-
-The mod's original source is licensed under [MIT](LICENSE). See [Third-party notices](THIRD-PARTY.md) for audio provenance and dependency information.
-
-## Author
-
-SSS_Loc
+[curseforge]: https://www.curseforge.com/minecraft/mc-mods/projecte-gambling
+[projecte]: https://www.curseforge.com/minecraft/mc-mods/projecte/files/4901949
 

@@ -1,10 +1,10 @@
-# ProjectE Gambling
+# ProjectE Gambling · Game Guide
 
-A ProjectE add-on for Minecraft 1.20.1, Forge 47.4.28, Java 17, and ProjectE 1.0.1 (PE1.0.1). The interface supports English and Russian. Documentation and mod metadata use English.
+[← ProjectE Gambling](README.md) · [Русский README](README.ru.md)
 
 ## Installation
 
-Use `build/libs/projecte_gambling-1.0.0.jar` alongside the ProjectE JAR in the `mods` folder. When upgrading, move the previous add-on JAR out of that folder before launching. Install the same Gambling version on the client and server. Open a Transmutation Table or Tablet and select **ProjectE Gambling**.
+See the [installation guide](docs/INSTALL.md) for downloads, client and dedicated server setup, and upgrade steps.
 
 ## Games
 
@@ -35,7 +35,7 @@ Use `/projecte_gambling set maxlimit <amount>` or `/projecte_gambling set minlim
 
 ## Building
 
-Place `ProjectE-1.20.1-PE1.0.1.jar` in `libs` and run `gradlew.bat build`. Run `gradlew.bat casinoMathTest` to check RTP, rounding, large wagers, and the 1% Upgrader boundary.
+Place `ProjectE-1.20.1-PE1.0.1.jar` in `libs/` and run `gradlew.bat build`. Run `gradlew.bat gamblingMathTest` to check RTP, rounding, large wagers, and the 1% Upgrader boundary.
 
 
 

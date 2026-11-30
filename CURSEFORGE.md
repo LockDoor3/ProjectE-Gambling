@@ -1,5 +1,7 @@
 # CurseForge submission
 
+[ProjectE Gambling on CurseForge](https://www.curseforge.com/minecraft/mc-mods/projecte-gambling) · [GitHub repository](https://github.com/LockDoor3/ProjectE-Gambling)
+
 ## File metadata
 
 | Field | Value |
@@ -24,9 +26,9 @@ Open a ProjectE Transmutation Table or Tablet to play Crash, Roulette, Upgrader,
 
 ## Installation and changelog
 
-Install Minecraft 1.20.1, Java 17, Forge 47.4.28 or newer within Forge 47, and ProjectE 1.20.1 PE1.0.1. Place the release JAR and ProjectE in the `mods` folder. Use matching versions on clients and hosts. Use the [initial release changelog](CHANGELOG.md) for the file description.
+See the [installation guide](docs/INSTALL.md) for requirements and setup. Use the [initial release changelog](CHANGELOG.md) for the 1.0.0 file description.
 
-## Before submission
+## Release assets
 
-Clear the included audio for public redistribution or replace it. Use `src/main/resources/logo.png` as the project icon and supply authentic screenshots from the release build. Review the current CurseForge moderation policy and confirm that the in-game gambling mechanics are acceptable for Minecraft. No project or file has been submitted.
+Use [the project logo](src/main/resources/logo.png) and screenshots from the release build. See the [third-party notices](THIRD-PARTY.md) for audio provenance.
 
