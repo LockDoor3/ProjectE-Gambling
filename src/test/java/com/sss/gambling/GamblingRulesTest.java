@@ -6,8 +6,10 @@ public final class GamblingRulesTest {
     private static final int RTP = 9500;
     private static final int ROUNDS = 500_000;
     private static final long WAGER = 100_000;
+    private static final long LARGE_LEGACY_MINES_PAYOUT = 5_200_300_000_000_000_000L;
 
     public static void main(String[] args) {
+        GamblingPaletteTest.verify();
         checkReleaseCompatibility();
         checkVisualResults();
         checkAutoAndFormatting();
@@ -74,14 +76,28 @@ public final class GamblingRulesTest {
         check(GamblingRules.minesPayout(1000, 24, 1, RTP) == 23_750, "Single safe tile payout");
         check(GamblingRules.minesPayout(1000, 1, 1, RTP) == 989, "First tile payout rounds down");
         check(GamblingRules.minesPayout(1000, 5, 2, RTP) == 1500, "Two safe tile payout");
+        check(GamblingRules.minesPayout(25_600, 13, 4, RTP) == 621_511
+                && GamblingRules.minesPayout(25_600, 13, 5, RTP) == 1_547_586
+                && GamblingRules.minesPayout(25_600, 13, 6, RTP) == 2_318_692,
+                "Payout grows more slowly after 50x");
         for (int mines = 1; mines < 25; mines++) {
             int mask = GamblingRules.minesMask(rng, mines);
             check(Integer.bitCount(mask) == mines && mask >>> 25 == 0, "Mine arrangement");
             double survival = 1;
+            long previousPayout = 0;
             for (int picks = 1; picks <= 25 - mines; picks++) {
                 survival *= (double) (26 - mines - picks) / (26 - picks);
-                double observed = GamblingRules.minesPayout(WAGER, mines, picks, RTP) * survival / WAGER;
-                check(Math.abs(observed - 0.95) <= 0.00001, "Minesweeper RTP");
+                long payout = GamblingRules.minesPayout(WAGER, mines, picks, RTP);
+                check(payout > previousPayout, "Every safe tile raises the payout");
+                previousPayout = payout;
+                double observed = payout * survival / WAGER;
+                check(observed <= 0.95 + 1e-12, "Minesweeper payout stays within the configured RTP");
+                if (0.95 / survival <= GamblingRules.MINES_SLOWDOWN_START) {
+                    check(Math.abs(observed - 0.95) <= 0.00001, "Minesweeper RTP before the slowdown");
+                }
+                long maxStakePayout = GamblingRules.minesPayout(
+                        GamblingRules.MAX_AMOUNT, mines, picks, GamblingRules.SCALE);
+                check(maxStakePayout < 300 * GamblingRules.MAX_AMOUNT, "Mines payout stays below 300x at 100% RTP");
             }
         }
     }
@@ -109,15 +125,25 @@ public final class GamblingRulesTest {
         String huge = "1" + "0".repeat(4096);
         var limits = new GamblingNetwork.Limits(RTP, 100, GamblingRules.MAX_AMOUNT, 5000, 15);
         var total = new GamblingNetwork.Totals(huge, huge, "0", 12, 6, 6, false);
-        var result = new GamblingNetwork.Result(id, GamblingNetwork.CRASH, WAGER, 200_000, 200);
+        var result = new GamblingNetwork.Result(id, GamblingNetwork.MINES, GamblingRules.MAX_AMOUNT,
+                LARGE_LEGACY_MINES_PAYOUT, 12);
+        var minesLoss = new GamblingNetwork.Result(java.util.UUID.randomUUID(), GamblingNetwork.MINES, 1000, 0, 4, 15_000);
+        check(minesLoss.minesMultiplier() == 15 && minesLoss.outcome() < 0 && minesLoss.payout() == 0,
+                "Mines history keeps the reached multiplier and the actual loss");
+        check(new GamblingNetwork.Result(id, GamblingNetwork.MINES, 1000, 0, 0).minesMultiplier() == 1
+                && Double.isNaN(new GamblingNetwork.Result(id, GamblingNetwork.MINES, 1000, 0, 4).minesMultiplier())
+                && result.minesMultiplier() == 5_200_300,
+                "Legacy Mines history only displays a multiplier when it can be recovered");
+        var board = new GamblingNetwork.MineBoard(13, (1 << 12) - 1, -1, 0,
+                GamblingRules.MAX_AMOUNT, LARGE_LEGACY_MINES_PAYOUT, false);
         var state = new GamblingNetwork.State(4, id, huge, limits, -1, 0, 0, "result", 12, 6, "0",
-                huge, huge, false, java.util.List.of(result), GamblingNetwork.MineBoard.EMPTY,
+                huge, huge, false, java.util.List.of(result, minesLoss), board,
                 java.util.Collections.nCopies(5, total));
         var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         try {
             state.write(buffer);
             check(state.equals(GamblingNetwork.State.read(buffer)) && !buffer.isReadable(),
-                    "Exact large balances and round IDs survive the packet codec");
+                    "Exact large balances, Mines payouts and round IDs survive the packet codec");
         } finally {
             buffer.release();
         }

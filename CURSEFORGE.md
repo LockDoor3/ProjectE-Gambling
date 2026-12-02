@@ -7,11 +7,10 @@
 | Field | Value |
 | --- | --- |
 | Project name | Project Gambling |
-| File | `projecte_gambling-1.0.0.jar` |
-| Game version | Minecraft 1.20.1 |
-| Mod loader | Forge |
+| Forge file | `ProjectGambling-1.0.2-1.20.1.jar` |
+| NeoForge file | `ProjectGambling-1.0.0-1.21.1.jar` |
 | Release type | Release |
-| Version | 1.0.0 |
+| Mod versions | 1.0.2 for Minecraft 1.20.1 and 1.0.0 for Minecraft 1.21.1 |
 | Source license | MIT |
 | Required dependency | ProjectE |
 | Author | SSS_Loc |
@@ -26,7 +25,7 @@ Open a ProjectE Transmutation Table or Tablet to play Crash, Roulette, Upgrader,
 
 ## Installation and changelog
 
-See the [installation guide](docs/INSTALL.md) for requirements and setup. Use the [initial release changelog](CHANGELOG.md) for the 1.0.0 file description.
+See the [installation guide](docs/INSTALL.md) for requirements and setup. Use the [changelog](CHANGELOG.md) for the file descriptions.
 
 ## Release assets
 

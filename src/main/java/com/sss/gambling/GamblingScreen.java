@@ -30,8 +30,6 @@ final class GamblingScreen extends Screen {
     private static final int HISTORY_ROW = 22;
     private int upgradeDuration = 2000;
     private static final int UPGRADE_RESULT_HOLD = 1600;
-    private static final int WIN = 0xFF70DCA0;
-    private static final int[] UPGRADE_COLORS = {0xFFFF697D, 0xFFFFA45F, 0xFFFFDB69, 0xFF80D7AA, 0xFF5FE2CC};
     private static final String[] UPGRADE_GRADES = {"very_low", "low", "medium", "high", "very_high"};
     private static final int ROULETTE_POCKETS = 37;
     private static final String[] SECTIONS = {"home", "crash", "roulette", "upgrader", "mines", "history", "stats", "settings"};
@@ -81,7 +79,7 @@ final class GamblingScreen extends Screen {
     private final RoundHistoryBar roundHistory = new RoundHistoryBar();
     private int previousSection;
     private int historyFilter;
-    private int statsFilter, settingsScroll, settingsExtent, settingsHeading;
+    private int statsFilter, settingsScroll, settingsExtent, settingsHeading, themeHeading;
     private final List<SettingRow> settingsRows = new ArrayList<>();
     private record SettingRow(AbstractWidget control, List<FormattedCharSequence> note) {}
     private float navIndicatorY = Float.NaN, navIndicatorFrom;
@@ -101,7 +99,7 @@ final class GamblingScreen extends Screen {
     private double upgradeChanceAtBet, dialChance, dialPointer = 0.5, spinFrom, spinTo;
     private boolean upgradeWon, crashWasRunning;
     private double crashVisual = 100;
-    private int crashColorFrom = ACCENT, crashColorTo = ACCENT;
+    private int crashColorFrom = palette().accentText(), crashColorTo = crashColorFrom;
 
     GamblingScreen(GUITransmutation parent) {
         super(Component.literal("Project Gambling"));
@@ -141,8 +139,6 @@ final class GamblingScreen extends Screen {
         setFocused(null);
         button(x + w - 27, y + 7, 19, 18, Component.literal("×"), false, this::onClose)
                 .setTooltip(Tooltip.create(t("close")));
-        button(x + w - 48, y + 7, 19, 18, Component.literal("⚙"), false, () -> select(SETTINGS))
-                .setTooltip(Tooltip.create(t("settings")));
         int rowHeight = Math.min(24, (h - 62) / SECTIONS.length);
         for (int i = 0; i < SECTIONS.length; i++) {
             int index = i;
@@ -268,6 +264,25 @@ final class GamblingScreen extends Screen {
         row += font.lineHeight + 6;
         row = setting(new SettingSlider(x, row, width, GamblingConfig.ROULETTE_DURATION, 10, 30, "roulette"), "settings.roulette.hint");
         row = setting(new SettingSlider(x, row, width, GamblingConfig.UPGRADE_DURATION, 10, 30, "upgrader"), "settings.upgrader.hint");
+        themeHeading = row;
+        row += font.lineHeight + 6;
+        var themes = GamblingPalette.values();
+        int available = width - (themes.length - 1) * 3;
+        for (int i = 0; i < themes.length; i++) {
+            var theme = themes[i];
+            int left = available * i / themes.length;
+            int buttonWidth = available * (i + 1) / themes.length - left;
+            var choice = new GamblingButton(x + left + i * 3, row, buttonWidth, 29,
+                    t("settings.theme." + theme.key()), false, b -> {
+                if (palette() == theme) return;
+                GamblingConfig.GUI_THEME.set(theme);
+                GamblingConfig.CLIENT_SPEC.save();
+            });
+            choice.themePreview(theme);
+            choice.visible = row + choice.getHeight() > settingsTop() && row < settingsBottom();
+            settingsRows.add(new SettingRow(addWidget(choice), List.of()));
+        }
+        row += 32;
         settingsExtent = row - top;
         if (settingsScroll > settingsMaxScroll()) {
             settingsScroll = settingsMaxScroll();
@@ -316,13 +331,13 @@ final class GamblingScreen extends Screen {
         }
 
         @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
-            panel(g, getX(), getY(), width, height, MUTED);
+            panel(g, getX(), getY(), width, height, palette().card);
             int trackX = getX() + 8, trackY = getY() + height - 6, trackWidth = width - 16;
             int end = trackX + (int) Math.round(trackWidth * value);
-            g.fill(trackX, trackY, trackX + trackWidth, trackY + 2, BACKGROUND);
-            g.fill(trackX, trackY, end, trackY + 2, BLUE);
-            panel(g, end - 3, trackY - 2, 7, 6, active ? ACCENT : SECONDARY);
-            g.drawCenteredString(font, getMessage(), getX() + width / 2, getY() + 2, TEXT);
+            g.fill(trackX, trackY, trackX + trackWidth, trackY + 2, palette().background);
+            g.fill(trackX, trackY, end, trackY + 2, palette().motionFill());
+            panel(g, end - 3, trackY - 2, 7, 6, active ? palette().accent : palette().secondaryText());
+            GamblingTheme.drawCentered(g, font, getMessage(), getX() + width / 2, getY() + 2, palette().text);
         }
 
         void sync() {
@@ -388,17 +403,17 @@ final class GamblingScreen extends Screen {
             double target = (option.get() - min) / (double) (max - min);
             displayed += (target - displayed) * -Math.expm1(-(now - painted) / 60.0);
             painted = now;
-            panel(g, getX(), getY(), width, height, MUTED);
+            panel(g, getX(), getY(), width, height, palette().card);
             String units = measure().getString();
             int space = font.width(units);
-            draw(g, label.getString(), getX() + 7, getY() + 4, TEXT, width - space - 19);
-            g.drawString(font, units, getX() + width - space - 7, getY() + 4, ACCENT);
+            draw(g, label.getString(), getX() + 7, getY() + 4, palette().text, width - space - 19);
+            GamblingTheme.drawText(g, font, units, getX() + width - space - 7, getY() + 4, palette().accentText());
             float trackX = getX() + 8, trackY = getY() + 17, track = width - 16;
             float filled = (float) (track * displayed);
-            GamblingShapes.rect(g, trackX, trackY, track, 3, 1.5f, BACKGROUND);
-            if (filled > 0) GamblingShapes.rect(g, trackX, trackY, filled, 3, 1.5f, BLUE);
-            if (isHoveredOrFocused()) GamblingShapes.glow(g, trackX + filled - 3, trackY - 2, 7, 7, 4, ACCENT, .55f);
-            GamblingShapes.rect(g, trackX + filled - 3, trackY - 2, 7, 7, 4, ACCENT);
+            GamblingShapes.rect(g, trackX, trackY, track, 3, 1.5f, palette().background);
+            if (filled > 0) GamblingShapes.rect(g, trackX, trackY, filled, 3, 1.5f, palette().motionFill());
+            if (isHoveredOrFocused()) GamblingShapes.glow(g, trackX + filled - 3, trackY - 2, 7, 7, 4, palette().accent, .55f);
+            GamblingShapes.rect(g, trackX + filled - 3, trackY - 2, 7, 7, 4, palette().accentText());
         }
     }
 
@@ -407,13 +422,14 @@ final class GamblingScreen extends Screen {
         int top = settingsTop(), bottom = settingsBottom();
         g.enableScissor(left - 1, top, right, bottom);
         try {
-            g.drawString(font, t("settings.speed"), left, settingsHeading, ACCENT);
+            GamblingTheme.drawText(g, font, t("settings.speed"), left, settingsHeading, palette().accentText());
+            GamblingTheme.drawText(g, font, t("settings.theme"), left, themeHeading, palette().accentText());
             for (var row : settingsRows) {
                 var widget = row.control();
                 widget.render(g, mx, my >= top && my < bottom ? my : -1, partial);
                 int textY = widget.getY() + widget.getHeight() + 4;
                 for (var line : row.note()) {
-                    g.drawString(font, line, left + 4, textY, SECONDARY);
+                    GamblingTheme.drawText(g, font, line, left + 4, textY, palette().secondaryText());
                     textY += font.lineHeight + 2;
                 }
             }
@@ -423,9 +439,9 @@ final class GamblingScreen extends Screen {
         if (settingsMaxScroll() != 0) {
             int track = bottom - top;
             int thumb = Math.max(12, track * track / settingsExtent);
-            panel(g, right - 4, top, 4, track, BACKGROUND);
+            panel(g, right - 4, top, 4, track, palette().background);
             int offset = (track - thumb) * settingsScroll / settingsMaxScroll();
-            panel(g, right - 4, top + offset, 4, thumb, SECONDARY);
+            panel(g, right - 4, top + offset, 4, thumb, palette().secondaryText());
         }
     }
 
@@ -478,9 +494,9 @@ final class GamblingScreen extends Screen {
         @Override protected void onDrag(double mx, double my, double dx, double dy) { move(my); }
 
         @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
-            panel(g, getX(), getY(), width, height, BACKGROUND);
+            panel(g, getX(), getY(), width, height, palette().background);
             int start = getY() + (int) Math.round(value * (height - thumb()));
-            panel(g, getX() + 1, start, width - 2, thumb(), isHoveredOrFocused() && active ? ACCENT : MUTED);
+            panel(g, getX() + 1, start, width - 2, thumb(), isHoveredOrFocused() && active ? palette().accent : palette().border);
         }
     }
 
@@ -537,14 +553,22 @@ final class GamblingScreen extends Screen {
     private EditBox input(int x, int y, int w, String name, String text, boolean multiplier) {
         EditBox box = new EditBox(font, x + 6, y + 5, w - 12, 9, t(name)) {
             @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
-                GamblingShapes.outline(g, x, y, w, 19, GamblingShapes.INPUT, isFocused() ? ACCENT : MUTED, BACKGROUND);
-                super.renderWidget(g, mx, my, partial);
+                var theme = palette();
+                GamblingShapes.outline(g, x, y, w, 19, GamblingShapes.INPUT,
+                        isFocused() ? theme.accent : theme.inputBorder(), theme.input);
+                super.renderWidget(theme.flat() ? new GamblingInputGraphics(g, theme) : g, mx, my, partial);
             }
         };
         box.setBordered(false);
         box.setMaxLength(multiplier ? 6 : 18);
         box.setFilter(value -> value.matches(multiplier ? "[0-9.,]*" : "[0-9.,kKmMbBtT]*"));
-        box.setHint(t(name));
+        if (palette() != GamblingPalette.BLUE) {
+            box.setTextColor(palette().text);
+            box.setTextColorUneditable(palette().secondaryText());
+            box.setHint(t(name).copy().withStyle(style -> style.withColor(palette().secondaryText() & 0xFFFFFF)));
+        } else {
+            box.setHint(t(name));
+        }
         box.setTooltip(Tooltip.create(t(name)));
         box.setValue(text);
         box.setResponder(value -> {
@@ -938,7 +962,7 @@ final class GamblingScreen extends Screen {
             GamblingButton tile = mineTiles[i];
             tile.active = board.active() && !mineAuto.active() && roundReveal.pending() == null && sent == 0 && !safe;
             tile.setMessage(Component.literal(safe ? "+" : exploded ? "!" : mine ? "×" : ""));
-            tile.setTileColor(safe ? 0xFF173B32 : exploded ? 0xFF69333E : mine ? 0xFF48252E : 0xFF263D50);
+            tile.setTileColor(safe ? palette().safeTile() : exploded ? palette().explodedTile() : mine ? palette().mineTile() : palette().raised());
         }
         boolean busy = mineAuto.active();
         int amount = board.active() ? Math.min(mineOpenAmount(), closedCells(board)) : mineOpenAmount();
@@ -1019,25 +1043,26 @@ final class GamblingScreen extends Screen {
         g.pose().translate(-width / 2f, -height / 2f, 0);
 
         int fade = (int)(255 * progress) << 24;
-        GamblingShapes.rect(g, x + 2, y + 3, w, h, GamblingShapes.WINDOW, (int)(95 * progress) << 24);
-        GamblingShapes.rect(g, x, y, w, h, GamblingShapes.WINDOW, (BACKGROUND & 0xFFFFFF) | fade);
-        panel(g, x + GAP, y + 34, side, h - 42, (PANEL & 0xFFFFFF) | fade);
-        panel(g, body, y + 34, bodyWidth, h - 42, (PANEL & 0xFFFFFF) | fade);
+        GamblingShapes.rect(g, x + 2, y + 3, w, h, GamblingShapes.WINDOW,
+                GamblingMesh.alpha(palette().shadow(), (int)(palette().shadowOpacity() * progress)));
+        GamblingShapes.rect(g, x, y, w, h, GamblingShapes.WINDOW, (palette().background & 0xFFFFFF) | fade);
+        panel(g, x + GAP, y + 34, side, h - 42, (palette().sidebar() & 0xFFFFFF) | fade);
+        panel(g, body, y + 34, bodyWidth, h - 42, (palette().panel & 0xFFFFFF) | fade);
         if (progress > 0.30) {
             int titleWidth = font.width(title);
-            g.drawString(font, title, x + 10, y + 12, TEXT);
-            int right = x + w - 54;
+            GamblingTheme.drawText(g, font, title, x + 10, y + 12, palette().text);
+            int right = x + w - 33;
             int balanceWidth = Math.min(170, right - x - titleWidth - 22);
             int left = right - balanceWidth;
-            GamblingShapes.outline(g, left, y + 7, balanceWidth, 18, GamblingShapes.INPUT, MUTED, BACKGROUND);
+            GamblingShapes.outline(g, left, y + 7, balanceWidth, 18, GamblingShapes.INPUT, palette().border, palette().balanceSurface());
             BigInteger emc = animatedBalance(now);
             String balance = state == null ? "…" : EmcFormatter.format(emc, EmcFormatter.Mode.BALANCE, decimalComma()) + " EMC";
-            centered(g, balance, left + balanceWidth / 2, y + 12, 1, balanceWidth - 10, ACCENT);
+            centered(g, balance, left + balanceWidth / 2, y + 12, 1, balanceWidth - 10, palette().accent);
             if (state != null && mx >= left && mx < right && my >= y + 7 && my < y + 25) {
                 exactTooltip(balanceTo, false);
             }
             int divider = y + h - 16 - 3 * Math.min(24, (h - 62) / SECTIONS.length);
-            g.hLine(x + GAP + 8, x + GAP + side - 8, divider, MUTED);
+            g.hLine(x + GAP + 8, x + GAP + side - 8, divider, palette().border);
             drawContent(g, now, anim, mx, my);
             if (section >= CRASH && section <= MINES) {
                 int barLeft = body + 13 + font.width(t(SECTIONS[section]));
@@ -1059,9 +1084,11 @@ final class GamblingScreen extends Screen {
             var selected = navigation[section];
             navIndicatorY = previousSection == section || Float.isNaN(navIndicatorY)
                     ? selected.getY() : navIndicatorFrom + (selected.getY() - navIndicatorFrom) * nav;
-            GamblingShapes.rect(g, selected.getX() - 1, navIndicatorY + 2, 5, selected.getHeight() - 7,
-                    2.5f, 0x384DAFFF);
-            GamblingShapes.rect(g, selected.getX(), navIndicatorY + 3, 2, selected.getHeight() - 9, 1, ACCENT);
+            if (!palette().flat()) {
+                GamblingShapes.rect(g, selected.getX() - 1, navIndicatorY + 2, 5, selected.getHeight() - 7,
+                        2.5f, palette().navGlow());
+                GamblingShapes.rect(g, selected.getX(), navIndicatorY + 3, 2, selected.getHeight() - 9, 1, palette().accent);
+            }
         }
         g.pose().popPose();
         if (!tooltipLines.isEmpty()) drawTooltip(g, mx, my);
@@ -1088,9 +1115,9 @@ final class GamblingScreen extends Screen {
         try {
             g.pose().translate(x, y, 650);
             g.pose().scale(scale, scale, 1);
-            GamblingShapes.outline(g, -4, -4, w + 8, h + 8, 5, 0xFF45627D, BACKGROUND);
+            GamblingShapes.outline(g, -4, -4, w + 8, h + 8, 5, palette().tooltipBorder(), palette().tooltip());
             for (int i = 0; i < tooltipLines.size(); i++) {
-                g.drawString(font, tooltipLines.get(i), 0, i * 11, TEXT);
+                GamblingTheme.drawText(g, font, tooltipLines.get(i), 0, i * 11, palette().text);
             }
         } finally {
             g.pose().popPose();
@@ -1100,7 +1127,7 @@ final class GamblingScreen extends Screen {
     private void drawContent(GuiGraphics g, long now, boolean anim, int mx, int my) {
         int left = body + 8, top = y + 44, room = bodyWidth - 16;
         double blend = anim ? ease((now - changed) / (double) TRANSITION) : 1;
-        int text = mix(SECONDARY, TEXT, (float) blend);
+        int text = mix(palette().secondaryText(), palette().text, (float) blend);
         if (section != 0) draw(g, t(SECTIONS[section]).getString(), left, top, text, room);
 
         if (section == 0) {
@@ -1110,14 +1137,14 @@ final class GamblingScreen extends Screen {
             boolean crashed = !settling && !running() && lastCrash != null && lastCrash.payout() == 0;
             int at = settling ? heldCrash : running() ? Math.min(state.cap(), GamblingRules.crashAt(state.crashTime() + now - received))
                     : lastCrash != null && lastCrash.detail() >= 0 ? lastCrash.detail() : 100;
-            int targetColor = crashed ? LOSS : !settling && !running() && lastCrash != null && lastCrash.payout() > lastCrash.wager()
-                    ? WIN : ACCENT;
+            int targetColor = crashed ? palette().loss() : !settling && !running() && lastCrash != null && lastCrash.payout() > lastCrash.wager()
+                    ? palette().win() : palette().accentText();
             int color = crashColor(now, targetColor, anim);
             int right = crashControlsX(), panelWidth = left + room - right;
             int cardTop = top + 14;
             crashChart(g, left, cardTop, right - left - 6, autoY() - cardTop - 5, at, color, now, anim);
-            panel(g, right, cardTop, panelWidth, bottom - cardTop, BACKGROUND);
-            draw(g, t("stake").getString(), right + 7, cardTop + 4, TEXT, panelWidth - 14);
+            insetPanel(g, right, cardTop, panelWidth, bottom - cardTop, palette().background);
+            draw(g, t("stake").getString(), right + 7, cardTop + 4, palette().text, panelWidth - 14);
             long estimated = settling ? GamblingRules.multiply(visible.wager(), at, 100)
                     : running() ? GamblingRules.multiply(state.wager(), at, 100) : initialPayout();
             drawPayout(g, right + 7, panelWidth - 14, estimated, mx, my);
@@ -1127,9 +1154,9 @@ final class GamblingScreen extends Screen {
             int boardWidth = right - left - 6, boardHeight = autoY() - cardTop - 5;
             GamblingShapes.glow(g, left, cardTop, boardWidth, boardHeight, GamblingShapes.PANEL,
                     resultGlow.color(), resultGlow.amount(MINES, now, anim));
-            panel(g, left, cardTop, boardWidth, boardHeight, 0xFF0D1723);
-            panel(g, right, cardTop, panelWidth, bottom - cardTop, BACKGROUND);
-            draw(g, t("stake").getString(), right + 7, cardTop + 4, TEXT, panelWidth - 14);
+            insetPanel(g, left, cardTop, boardWidth, boardHeight, palette().board());
+            insetPanel(g, right, cardTop, panelWidth, bottom - cardTop, palette().background);
+            draw(g, t("stake").getString(), right + 7, cardTop + 4, palette().text, panelWidth - 14);
             MineBoard board = mineBoard();
             drawPayout(g, right + 7, panelWidth - 14, board.active() ? board.payout() : initialPayout(), mx, my);
             drawMineAutoPanel(g, left, boardWidth);
@@ -1142,14 +1169,14 @@ final class GamblingScreen extends Screen {
                 double coefficient = state.limits().rtp() * 37.0 / (GamblingRules.SCALE * pockets);
                 draw(g, odds + "   •   " + String.format(Locale.ROOT, "%.2f×", coefficient) + "   •   "
                         + format(GamblingRules.roulettePayout(bet, state.limits().rtp(), choice)) + " EMC",
-                        left, top + 61, SECONDARY, room);
+                        left, top + 61, palette().secondaryText(), room);
             }
             drawRouletteResult(g, left, top + 72, room, now);
         } else if (section == UPGRADER) {
             int right = crashControlsX(), controlsWidth = left + room - right;
-            panel(g, right, top + 14, controlsWidth, bottom - top - 14, BACKGROUND);
-            draw(g, t("stake").getString(), right + 7, y + 60, TEXT, controlsWidth - 14);
-            draw(g, t("target").getString(), right + 7, y + 107, TEXT, controlsWidth - 14);
+            insetPanel(g, right, top + 14, controlsWidth, bottom - top - 14, palette().background);
+            draw(g, t("stake").getString(), right + 7, y + 60, palette().text, controlsWidth - 14);
+            draw(g, t("target").getString(), right + 7, y + 107, palette().text, controlsWidth - 14);
             drawUpgradeLimit(g, right + 7, controlsWidth - 14, mx, my);
             drawUpgrader(g, left, top + 14, right - left - 6, bottom, now, anim);
         } else if (section == HISTORY) {
@@ -1158,7 +1185,7 @@ final class GamblingScreen extends Screen {
             var results = filteredHistory();
             if (!results.isEmpty()) {
                 draw(g, t("history.range", scroll + 1, Math.min(results.size(), scroll + rows),
-                        results.size()).getString(), left, y + h - 21, SECONDARY, room);
+                        results.size()).getString(), left, y + h - 21, palette().secondaryText(), room);
             }
         } else if (section == STATS && visible != null) {
             drawStatistics(g, left, top + 39, room, mx, my);
@@ -1167,53 +1194,58 @@ final class GamblingScreen extends Screen {
         if (section < CRASH || section > MINES) return;
         int footer = y + 24;
         if (state == null) {
-            draw(g, t("connecting").getString(), left, footer + 1, SECONDARY, room);
+            draw(g, t("connecting").getString(), left, footer + 1, palette().secondaryText(), room);
         } else if (section == ROULETTE && spinning(now)) {
-            draw(g, t("roulette.spinning").getString(), left, footer + 1, ACCENT, room);
+            draw(g, t("roulette.spinning").getString(), left, footer + 1, palette().accent, room);
         } else if (section == UPGRADER && upgradeSpinning(now)) {
-            draw(g, t("upgrade.rolling").getString(), left, footer + 1, ACCENT, room);
+            draw(g, t("upgrade.rolling").getString(), left, footer + 1, palette().accent, room);
         } else if (!message.isEmpty() && !List.of("result", "running").contains(message)) {
-            draw(g, t("status." + message).getString(), left, footer + 1, LOSS, room);
+            int ink = switch (message) {
+                case "wait", "mine_pick", "stale", "auto" -> palette().warning();
+                default -> palette().loss();
+            };
+            draw(g, t("status." + message).getString(), left, footer + 1, ink, room);
         }
     }
 
     private void drawHistory(GuiGraphics g, int left, int y, int room, int rows, int offset) {
         List<Result> list = filteredHistory();
-        if (list.isEmpty()) draw(g, t(historyFilter == 0 ? "empty" : "history.empty.game").getString(), left, y, SECONDARY, room);
+        if (list.isEmpty()) draw(g, t(historyFilter == 0 ? "empty" : "history.empty.game").getString(), left, y, palette().secondaryText(), room);
         for (int i = offset; i < Math.min(list.size(), offset + rows); i++) {
             Result r = list.get(i);
             String detail = switch (r.game()) {
                 case CRASH -> r.detail() < 0 ? "—" : multiple(r.detail());
                 case ROULETTE -> "#" + r.detail();
-                case MINES -> t("mines.safe", r.detail()).getString();
+                case MINES -> RoundHistoryBar.minesLabel(r) + "  ·  " + t("mines.safe", r.detail()).getString();
                 default -> t(r.payout() > 0 ? "success" : "loss").getString();
             };
             long delta = r.payout() - r.wager();
             int row = y + HISTORY_ROW * (i - offset);
-            panel(g, left, row, room, HISTORY_ROW - 3, i % 2 == 0 ? BACKGROUND : MUTED);
+            insetPanel(g, left, row, room, HISTORY_ROW - 3, i % 2 == 0 ? palette().background : palette().card);
             String change = signed(BigInteger.valueOf(delta)) + " EMC";
             int changeWidth = Math.min(room / 2, font.width(change));
             draw(g, t(SECTIONS[r.game()]).getString() + " " + detail + "  •  " + format(r.wager()),
-                    left + 5, row + 6, TEXT, room - changeWidth - 16);
-            draw(g, change, left + room - changeWidth - 5, row + 6,
-                    delta >= 0 ? ACCENT : LOSS, changeWidth);
+                    left + 5, row + 6, palette().text, room - changeWidth - 16);
+            int ink = delta < 0 ? palette().loss() : palette().flat()
+                    ? delta == 0 ? palette().secondaryText() : palette().winText() : palette().accentText();
+            draw(g, change, left + room - changeWidth - 5, row + 6, ink, changeWidth);
         }
     }
 
     private void drawHome(GuiGraphics g, int left, int top, int room) {
-        centered(g, "Project Gambling", left + room / 2, top - 2, 1.35f, room, TEXT);
-        draw(g, t("home.subtitle").getString(), left, top + 17, SECONDARY, room);
+        centered(g, "Project Gambling", left + room / 2, top - 2, 1.35f, room, palette().text);
+        draw(g, t("home.subtitle").getString(), left, top + 17, palette().secondaryText(), room);
         int stride = Math.min(42, (h - 127) / 4);
         int info = y + 76 + stride * 4;
-        panel(g, left, info, room, 45, BACKGROUND);
-        draw(g, t("emc.shortcuts").getString(), left + 6, info + 4, TEXT, room - 12);
+        insetPanel(g, left, info, room, 45, palette().background);
+        draw(g, t("emc.shortcuts").getString(), left + 6, info + 4, palette().text, room - 12);
         String[] shortcuts = {"k", "m", "b", "t"};
         int column = (room - 12) / 2;
         for (int i = 0; i < shortcuts.length; i++) {
             draw(g, t("home.shortcut." + shortcuts[i]).getString(),
-                    left + 6 + (i % 2) * column, info + 14 + i / 2 * 10, SECONDARY, column - 2);
+                    left + 6 + (i % 2) * column, info + 14 + i / 2 * 10, palette().secondaryText(), column - 2);
         }
-        draw(g, t("home.example").getString(), left + 6, info + 34, ACCENT, room - 12);
+        draw(g, t("home.example").getString(), left + 6, info + 34, palette().accent, room - 12);
     }
 
     @Override
@@ -1245,7 +1277,7 @@ final class GamblingScreen extends Screen {
         double position = moving ? rouletteStart + rouletteTravel * ease((now - rouletteSpinAt) / (double) rouletteDuration)
                 : Math.max(0, rouletteOutcome);
         int index = (int) Math.floor(position);
-        panel(g, x, y - 3, width, 33, BACKGROUND);
+        insetPanel(g, x, y - 3, width, 33, palette().background);
         Result settled = visible == null ? null : lastResult(visible, ROULETTE);
         boolean hasResult = !moving && settled != null && settled.detail() == rouletteOutcome;
         float glow = resultGlow.amount(ROULETTE, now, true);
@@ -1258,18 +1290,29 @@ final class GamblingScreen extends Screen {
                 int number = Math.floorMod(pocket, ROULETTE_POCKETS);
                 float left = (float) (center + (pocket - position) * cell - cell / 2.0);
                 int tile = hasResult && step == 0
-                        ? settled.outcome() > 0 ? 0xFF20553F : settled.outcome() < 0 ? 0xFF70313D : MUTED
-                        : number % 2 == 0 ? MUTED : PANEL;
+                        ? settled.outcome() > 0 ? palette().winSurface() : settled.outcome() < 0 ? palette().lossSurface() : palette().card
+                        : number % 2 == 0 ? palette().card : palette().panel;
                 g.pose().pushPose();
                 g.pose().translate(left, 0, 0);
-                panel(g, 2, y + 1, cell - 4, 24, tile);
+                int ink = palette().text;
+                if (palette().flat()) {
+                    int edge = !moving && step == 0 ? palette().accent : palette().border;
+                    if (hasResult && step == 0) {
+                        if (settled.outcome() > 0) ink = palette().winText();
+                        if (settled.outcome() < 0) ink = palette().loss();
+                        edge = ink;
+                    }
+                    GamblingShapes.outline(g, 2, y + 1, cell - 4, 24, GamblingShapes.BUTTON, edge, tile);
+                } else {
+                    panel(g, 2, y + 1, cell - 4, 24, tile);
+                }
                 if (hasResult && step == 0 && glow > 0) {
                     g.pose().translate(cell / 2f, y + 13, 0);
                     g.pose().scale(1 + 0.22f * glow, 1 + 0.22f * glow, 1);
                     g.pose().translate(-cell / 2f, -y - 13, 0);
                 }
-                g.drawCenteredString(font, !moving && rouletteOutcome < 0 && step == 0
-                        ? "?" : Integer.toString(number), cell / 2, y + 9, TEXT);
+                GamblingTheme.drawCentered(g, font, !moving && rouletteOutcome < 0 && step == 0
+                        ? "?" : Integer.toString(number), cell / 2, y + 9, ink);
                 g.pose().popPose();
             }
         } finally {
@@ -1289,7 +1332,7 @@ final class GamblingScreen extends Screen {
     }
 
     private void crashChart(GuiGraphics g, int x, int y, int w, int h, int at, int color, long now, boolean animated) {
-        panel(g, x, y, w, h, BACKGROUND);
+        insetPanel(g, x, y, w, h, palette().background);
         boolean active = running();
         if (!animated || crashFrame == 0 || active && !crashWasRunning) {
             crashVisual = at;
@@ -1306,8 +1349,8 @@ final class GamblingScreen extends Screen {
         int plotHeight = h - 16;
         for (int i = 0; i <= 4; i++) {
             int lineY = y0 - plotHeight * i / 4;
-            g.hLine(x0, x1, lineY, mix(BACKGROUND, MUTED, 0.55f));
-            g.drawString(font, "x" + (1 + i * step), x + 5, lineY - 4, SECONDARY);
+            g.hLine(x0, x1, lineY, palette().chartGrid());
+            GamblingTheme.drawText(g, font, "x" + (1 + i * step), x + 5, lineY - 4, palette().secondaryText());
         }
         double end = Math.log(multiplier) / Math.log(ceiling);
         float glow = resultGlow.amount(CRASH, now, animated);
@@ -1339,8 +1382,8 @@ final class GamblingScreen extends Screen {
         dialFrame = now;
 
         int grade = GamblingRules.upgradeGrade(shownChance);
-        int color = UPGRADE_COLORS[grade];
-        int resultColor = upgradeWon ? WIN : LOSS;
+        int color = palette().risk(grade);
+        int resultColor = upgradeWon ? palette().win() : palette().loss();
         double spinProgress = anim ? Math.min(1, elapsed / (double) upgradeDuration) : 1;
         int radius = 62;
         float wheelScale = Math.min(1.5f, Math.min(width - 8, controls - top - 8) / 150f);
@@ -1362,7 +1405,7 @@ final class GamblingScreen extends Screen {
                 GamblingPlots.dial(g, 0, 0, radius, dialChance, dialPointer, resultColor, flash);
 
                 float scale = 1.95f * (1 + flash * 0.19f);
-                int ink = mix(TEXT, resultColor, tint);
+                int ink = mix(palette().text, resultColor, tint);
                 int glow = result ? mix(color, resultColor, tint) : color;
                 glowingText(g, percent(showingRoll ? shownChance : dialChance), 0, -11, scale, radius * 2 - 24,
                         ink, glow, 0.42f + flash * 0.52f);
@@ -1409,7 +1452,8 @@ final class GamblingScreen extends Screen {
         String[] icons = {"↔", "↓", "±", "#", "+", "%"};
         String[] values = {format(turnover) + " EMC", format(paid) + " EMC", signed(net) + " EMC",
                 format(stats.rounds()), format(stats.wins()), percent(wins)};
-        int[] colors = {ACCENT, ACCENT, net.signum() > 0 ? WIN : net.signum() < 0 ? LOSS : TEXT, TEXT, WIN, WIN};
+        int[] colors = {palette().accent, palette().accent, net.signum() > 0 ? palette().winText()
+                : net.signum() < 0 ? palette().loss() : palette().text, palette().text, palette().winText(), palette().winText()};
         int columns = width >= 320 ? 3 : 2;
         int gap = 6;
         int cardWidth = (width - (columns - 1) * gap) / columns;
@@ -1418,12 +1462,12 @@ final class GamblingScreen extends Screen {
         for (int i = 0; i < labels.length; i++) {
             int left = x + i % columns * (cardWidth + gap);
             int top = y + i / columns * (cardHeight + gap);
-            panel(g, left, top, cardWidth, cardHeight, BACKGROUND);
+            insetPanel(g, left, top, cardWidth, cardHeight, palette().background);
             boolean roomy = cardHeight >= 40;
             int labelY = top + (roomy ? 5 : 3);
-            g.drawString(font, icons[i], left + 6, labelY, colors[i]);
+            GamblingTheme.drawText(g, font, icons[i], left + 6, labelY, colors[i]);
             String name = t(labels[i]).getString();
-            draw(g, name, left + 17, labelY, SECONDARY, cardWidth - 22);
+            draw(g, name, left + 17, labelY, palette().secondaryText(), cardWidth - 22);
             int offset = roomy ? 19 : 12;
             float scale = roomy ? 1.5f : 1.05f;
             String value = values[i];
@@ -1432,7 +1476,7 @@ final class GamblingScreen extends Screen {
                 value = EmcFormatter.format(amount, EmcFormatter.Mode.STATISTICS, decimalComma());
                 if (i == 2 && amount.signum() > 0) value = "+" + value;
                 centered(g, "EMC", left + cardWidth / 2, top + (roomy ? 34 : 22),
-                        roomy ? .60f : .53f, cardWidth - 12, SECONDARY);
+                        roomy ? .60f : .53f, cardWidth - 12, palette().secondaryText());
             }
             centered(g, value, left + cardWidth / 2, top + offset, scale, cardWidth - 12, colors[i]);
             if (mx >= left && mx < left + cardWidth && my >= top && my < top + cardHeight) {
@@ -1442,15 +1486,15 @@ final class GamblingScreen extends Screen {
         }
 
         int barY = y + rows * (cardHeight + gap) + 1;
-        GamblingShapes.rect(g, x, barY, width, 8, 4, MUTED);
+        GamblingShapes.rect(g, x, barY, width, 8, 4, palette().card);
         int winWidth = (int) Math.round(wins * width), loseWidth = (int) Math.round(losses * width);
-        statsSegment(g, x, barY, width, x, x + winWidth, 0xFF409D72);
-        statsSegment(g, x, barY, width, x + winWidth, Math.min(x + width, x + winWidth + loseWidth), 0xFFAE5464);
-        draw(g, t("wins", format(stats.wins())).getString(), x, barY + 13, WIN, width / 2);
+        statsSegment(g, x, barY, width, x, x + winWidth, palette().winBar());
+        statsSegment(g, x, barY, width, x + winWidth, Math.min(x + width, x + winWidth + loseWidth), palette().lossBar());
+        draw(g, t("wins", format(stats.wins())).getString(), x, barY + 13, palette().winText(), width / 2);
         String lossesText = t("stats.losses", (stats.partial() && statsFilter == 0 ? "≥" : "") + format(stats.losses())).getString();
-        draw(g, lossesText, x + width / 2, barY + 13, LOSS, width - width / 2);
+        draw(g, lossesText, x + width / 2, barY + 13, palette().loss(), width - width / 2);
         if (stats.partial()) draw(g, t(statsFilter == 0 ? "stats.partial.all" : "stats.partial.game").getString(),
-                x, barY + 25, SECONDARY, width);
+                x, barY + 25, palette().secondaryText(), width);
     }
 
     private static void statsSegment(GuiGraphics g, int x, int y, int width, int from, int to, int color) {
@@ -1486,10 +1530,10 @@ final class GamblingScreen extends Screen {
         int digitsScale = width >= 105 ? 2 : 1;
         int cardHeight = 8 + title.size() * titleHeight + font.lineHeight * (digitsScale + 1) + 5;
         int y = actionY() - 4 - cardHeight;
-        panel(g, x, y, width, cardHeight, 0xFF142536);
+        insetPanel(g, x, y, width, cardHeight, palette().panel);
         int textY = y + 4;
         for (var line : title) {
-            g.drawString(font, line, center - font.width(line) / 2, textY, SECONDARY);
+            GamblingTheme.drawText(g, font, line, center - font.width(line) / 2, textY, palette().secondaryText());
             textY += titleHeight;
         }
         textY += 2;
@@ -1497,33 +1541,33 @@ final class GamblingScreen extends Screen {
         String amount = EmcFormatter.exact(value);
         if (font.width(amount) > width - 8) amount = EmcFormatter.format(value, EmcFormatter.Mode.STATISTICS, decimalComma());
         if (font.width(amount) * digitsScale > width - 8) digitsScale = 1;
-        centered(g, amount, center, textY, digitsScale, Math.max(width - 8, font.width(amount)), WIN);
-        g.drawCenteredString(font, "EMC", center, y + cardHeight - font.lineHeight - 4, SECONDARY);
+        centered(g, amount, center, textY, digitsScale, Math.max(width - 8, font.width(amount)), palette().win());
+        GamblingTheme.drawCentered(g, font, "EMC", center, y + cardHeight - font.lineHeight - 4, palette().secondaryText());
         if (mx >= x && mx < x + width && my >= y && my < y + cardHeight) exactTooltip(value, false);
     }
 
     private void drawAutoPanel(GuiGraphics g, int x, int width) {
-        panel(g, x, autoY(), width, bottom - autoY(), BACKGROUND);
-        draw(g, t("auto").getString(), x + 5, autoY() + 2, SECONDARY, width - 10);
-        g.drawString(font, "×", x + width - 12, autoY() + 17, autoEnabled().get() ? TEXT : SECONDARY);
+        insetPanel(g, x, autoY(), width, bottom - autoY(), palette().background);
+        draw(g, t("auto").getString(), x + 5, autoY() + 2, palette().secondaryText(), width - 10);
+        GamblingTheme.drawText(g, font, "×", x + width - 12, autoY() + 17, autoEnabled().get() ? palette().text : palette().secondaryText());
     }
 
     private void drawMineAutoPanel(GuiGraphics g, int x, int width) {
-        panel(g, x, autoY(), width, bottom - autoY(), BACKGROUND);
+        insetPanel(g, x, autoY(), width, bottom - autoY(), palette().background);
         String title = t("mines.auto.title").getString();
         int space = mineOpenToggle.getX() - x - 9;
-        centered(g, title, x + 5 + space / 2, autoY() + 8, 1, space, SECONDARY);
+        centered(g, title, x + 5 + space / 2, autoY() + 8, 1, space, palette().secondaryText());
     }
 
     private void drawUpgradeLimit(GuiGraphics g, int x, int width, int mx, int my) {
         int y = upgradeChanceY() - upgradeCardHeight() - 2;
         int height = upgradeCardHeight();
-        panel(g, x, y, width, height, PANEL);
+        insetPanel(g, x, y, width, height, palette().panel);
         String title = t("upgrade.limit.label").getString();
-        centered(g, title, x + width / 2, y + 2, .92f, width - 8, SECONDARY);
+        centered(g, title, x + width / 2, y + 2, .92f, width - 8, palette().secondaryText());
         BigInteger amount = state == null ? BigInteger.ZERO : BigInteger.valueOf(upgradeLimit(number(wager)));
         String text = state == null ? "—" : EmcFormatter.format(amount, EmcFormatter.Mode.STATISTICS, decimalComma()) + " EMC";
-        int ink = number(target) > 0 && BigInteger.valueOf(number(target)).compareTo(amount) > 0 ? LOSS : ACCENT;
+        int ink = number(target) > 0 && BigInteger.valueOf(number(target)).compareTo(amount) > 0 ? palette().loss() : palette().accentText();
         centered(g, text, x + width / 2, y + (height > 20 ? 14 : 11), 1, width - 8, ink);
         if (state != null && mx >= x && mx < x + width && my >= y && my < y + height) exactTooltip(amount, false);
     }
@@ -1536,22 +1580,22 @@ final class GamblingScreen extends Screen {
         int x = left + (room - width) / 2, y = top + (available - height) / 2;
         int center = x + width / 2;
         boolean compact = height < 48;
-        GamblingShapes.outline(g, x, y, width, height, GamblingShapes.PANEL, 0xFF38526A, BACKGROUND);
+        GamblingShapes.outline(g, x, y, width, height, GamblingShapes.PANEL, palette().dialogBorder(), palette().background);
         String title = t("roulette.result").getString();
         int titleY = y + (compact ? 3 : 9);
         int half = font.width(title) / 2;
         int ext = Math.min(44, Math.max(0, width / 2 - half - 16));
         if (ext > 0) {
-            GamblingShapes.rect(g, center - half - 6 - ext, titleY + 4, ext, 1, .5f, MUTED);
-            GamblingShapes.rect(g, center + half + 6, titleY + 4, ext, 1, .5f, MUTED);
+            GamblingShapes.rect(g, center - half - 6 - ext, titleY + 4, ext, 1, .5f, palette().card);
+            GamblingShapes.rect(g, center + half + 6, titleY + 4, ext, 1, .5f, palette().card);
         }
-        centered(g, title, center, titleY, 1, width - 12, SECONDARY);
+        centered(g, title, center, titleY, 1, width - 12, palette().secondaryText());
         if (rouletteCard == null) return;
         double hide = rouletteHiddenAt == 0 ? 1 : 1 - ease((now - rouletteHiddenAt) / 160.0);
         long visibleTime = rouletteShownAt == 0 ? 1000 : now - rouletteShownAt;
         if (hide <= 0) return;
 
-        int ink = rouletteCard.outcome() > 0 ? WIN : rouletteCard.outcome() < 0 ? LOSS : SECONDARY;
+        int ink = rouletteCard.outcome() > 0 ? palette().win() : rouletteCard.outcome() < 0 ? palette().loss() : palette().secondaryText();
         int numberY = y + (compact ? 12 : 21);
         int lineY = y + height - (compact ? 11 : 22);
         float scale = Math.min(3.6f, Math.max(1f, (lineY - numberY - 2) / (float) font.lineHeight));
@@ -1575,7 +1619,7 @@ final class GamblingScreen extends Screen {
         g.pose().pushPose();
         g.pose().translate(x, y, 0);
         g.pose().scale(scale, scale, 1);
-        g.drawString(font, text, -measured / 2, 0, color);
+        GamblingTheme.drawText(g, font, text, -measured / 2, 0, color);
         g.pose().popPose();
     }
 
@@ -1586,7 +1630,7 @@ final class GamblingScreen extends Screen {
     }
 
     private void draw(GuiGraphics g, String text, int x, int y, int color, int max) {
-        g.drawString(font, truncate(text, max), x, y, color);
+        GamblingTheme.drawText(g, font, truncate(text, max), x, y, color);
     }
 
     private String truncate(String text, int max) {

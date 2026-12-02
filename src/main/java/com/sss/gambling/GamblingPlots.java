@@ -6,17 +6,18 @@ import static com.sss.gambling.GamblingMesh.*;
 import static com.sss.gambling.GamblingTheme.*;
 
 final class GamblingPlots {
-    private static final int[] SPECTRUM = {0xFFFF5547, 0xFFFF992F, 0xFFFFE24C, 0xFFAEF354};
+    private static final int SPECTRUM_STOPS = 4;
     private static final double[] STROKE_RADII = {0, 1.65, 2.2, 2.7, 3.4, 4.3, 5.4, 6.8, 8.5};
 
     static void dial(GuiGraphics g, double x, double y, double r, double chance, double pointer, int flash, float glow) {
+        var theme = palette();
         double inner = r * 0.82;
         double start = 0.5 - chance / 2;
         GamblingMesh.draw(g, mesh -> {
-            mesh.arc(x, y, 0, r, 0, 1, 0.65, phase -> BACKGROUND);
-            mesh.arc(x, y, inner, r, 0, 1, 0.6, phase -> MUTED);
-            mesh.arc(x, y, r + 3.1, r + 4.35, 0, 1, 0.55, phase -> 0xFF1A2A3C);
-            mesh.arc(x, y, r + 3.1, r + 4.35, start, chance, 0.55, GamblingPlots::spectrum);
+            mesh.arc(x, y, 0, r, 0, 1, 0.65, phase -> theme.inset());
+            mesh.arc(x, y, inner, r, 0, 1, 0.6, phase -> theme.card);
+            mesh.arc(x, y, r + 3.1, r + 4.35, 0, 1, 0.55, phase -> theme.dialEdge());
+            mesh.arc(x, y, r + 3.1, r + 4.35, start, chance, 0.55, phase -> spectrum(theme, phase));
             if (glow > 0) {
                 double edge = r + 3.725;
                 int transparent = alpha(flash, 0), hot = alpha(flash, (int) (175 * glow));
@@ -27,12 +28,12 @@ final class GamblingPlots {
                 }
                 mesh.arc(x, y, r + 3.1, r + 4.35, 0, 1, 0.55, phase -> alpha(flash, (int) (255 * glow)));
             }
-            mesh.arc(x, y, inner, r, start, chance, 0.65, GamblingPlots::spectrum);
+            mesh.arc(x, y, inner, r, start, chance, 0.65, phase -> spectrum(theme, phase));
             for (int i = 0; i < 32; i++) {
                 double turn = i / 32.0;
                 double length = i % 8 == 0 ? 2.2 : 1.05;
                 double spread = i % 8 == 0 ? 0.0016 : 0.001;
-                int ink = i % 8 == 0 ? 0xFF45627D : 0xFF273B4E;
+                int ink = theme.dialTick(i % 8 == 0);
                 mesh.radialQuad(x, y, inner - 2 - length, inner - 2, turn - spread, turn + spread,
                         ink, ink, ink, ink);
             }
@@ -42,8 +43,8 @@ final class GamblingPlots {
             double sx = Math.cos(angle) * 2.8, sy = Math.sin(angle) * 2.8;
             var left = new Point(tail.x() - sx, tail.y() - sy);
             var right = new Point(tail.x() + sx, tail.y() + sy);
-            mesh.arc(tip.x(), tip.y(), 0, 1.9, 0, 1, 3.2, phase -> alpha(ACCENT, 95));
-            mesh.triangle(tip, left, right, TEXT);
+            mesh.arc(tip.x(), tip.y(), 0, 1.9, 0, 1, 3.2, phase -> alpha(theme.accent, 95));
+            mesh.triangle(tip, left, right, theme.text);
         });
     }
 
@@ -89,7 +90,7 @@ final class GamblingPlots {
                 cap(mesh, previous, true, inks);
             }
             mesh.arc(tipX, tipY, 0, 3.05, 0, 1, 4.2, phase -> alpha(color, 108));
-            mesh.arc(tipX, tipY, 0, 2.5, 0, 1, 0.6, phase -> mix(TEXT, color, 0.2f));
+            mesh.arc(tipX, tipY, 0, 2.5, 0, 1, 0.6, phase -> mix(palette().text, color, 0.2f));
         });
     }
 
@@ -126,7 +127,7 @@ final class GamblingPlots {
     }
 
     private static void pointer(GamblingMesh mesh, double x, double tipY, int outward) {
-        int light = 0xFF9AD7FF, clear = alpha(light, 0);
+        int light = palette().pointer(), clear = alpha(light, 0);
         double baseY = tipY + outward * 5.5;
         mesh.arc(x, baseY, 0, 1.7, 0, 1, 2.3, phase -> alpha(light, 56));
         var tip = new Point(x, tipY);
@@ -141,10 +142,10 @@ final class GamblingPlots {
         mesh.quad(right, light, left, light, leftEdge, clear, rightEdge, clear);
     }
 
-    private static int spectrum(double phase) {
-        double stop = phase * (SPECTRUM.length - 1);
-        int segment = Math.min(SPECTRUM.length - 2, (int) stop);
-        return mix(SPECTRUM[segment], SPECTRUM[segment + 1], (float) (stop - segment));
+    private static int spectrum(GamblingPalette theme, double phase) {
+        double stop = phase * (SPECTRUM_STOPS - 1);
+        int segment = Math.min(SPECTRUM_STOPS - 2, (int) stop);
+        return mix(theme.spectrum(segment), theme.spectrum(segment + 1), (float) (stop - segment));
     }
 
     private record CurvePoint(double x, double y, double slope) {

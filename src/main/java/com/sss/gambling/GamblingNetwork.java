@@ -18,7 +18,7 @@ final class GamblingNetwork {
     private static final int EMC_DECIMAL_LENGTH = 32767;
     static final UUID EMPTY = new UUID(0, 0);
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            new ResourceLocation(ProjectEGambling.ID, "main"), () -> "10", "10"::equals, "10"::equals);
+            new ResourceLocation(ProjectEGambling.ID, "main"), () -> "11", "11"::equals, "11"::equals);
 
     record Request(int action, int menu, UUID token, long wager, long target, int choice) {
         void write(FriendlyByteBuf b) {
@@ -47,18 +47,31 @@ final class GamblingNetwork {
         }
     }
 
-    record Result(UUID id, int game, long wager, long payout, int detail) {
+    record Result(UUID id, int game, long wager, long payout, int detail, long minesReachedPayout) {
+        static final long UNKNOWN_MINES_PAYOUT = -1;
+
+        Result(UUID id, int game, long wager, long payout, int detail) {
+            this(id, game, wager, payout, detail, UNKNOWN_MINES_PAYOUT);
+        }
+
         int outcome() {
             if (game == MINES) return payout > 0 ? 1 : -1;
             return Long.compare(payout, wager);
         }
 
+        double minesMultiplier() {
+            if (wager <= 0) return Double.NaN;
+            if (minesReachedPayout >= 0) return (double) minesReachedPayout / wager;
+            if (payout > 0) return (double) payout / wager;
+            return detail == 0 ? 1 : Double.NaN;
+        }
+
         void write(FriendlyByteBuf b) {
             b.writeUUID(id);
-            b.writeByte(game).writeLong(wager).writeLong(payout).writeInt(detail);
+            b.writeByte(game).writeLong(wager).writeLong(payout).writeInt(detail).writeLong(minesReachedPayout);
         }
         static Result read(FriendlyByteBuf b) {
-            return new Result(b.readUUID(), b.readUnsignedByte(), b.readLong(), b.readLong(), b.readInt());
+            return new Result(b.readUUID(), b.readUnsignedByte(), b.readLong(), b.readLong(), b.readInt(), b.readLong());
         }
     }
 

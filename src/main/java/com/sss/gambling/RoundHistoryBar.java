@@ -64,8 +64,14 @@ final class RoundHistoryBar {
             case ROULETTE -> Integer.toString(result.detail());
             case UPGRADER -> result.detail() < 2 ? "—"
                     : String.format(Locale.ROOT, "%.2f%%", (result.detail() - 2) / 10_000.0);
+            case MINES -> minesLabel(result);
             default -> multiple((double) result.payout() / result.wager());
         };
+    }
+
+    static String minesLabel(Result result) {
+        double value = result.minesMultiplier();
+        return Double.isNaN(value) ? "—" : multiple(value);
     }
 
     private static String multiple(double value) {
@@ -73,11 +79,13 @@ final class RoundHistoryBar {
     }
 
     private static int color(Result r) {
-        return r.outcome() > 0 ? 0xFF20553F : r.outcome() < 0 ? 0xFF70313D : 0xFF263D50;
+        var theme = palette();
+        return r.outcome() > 0 ? theme.winSurface() : r.outcome() < 0 ? theme.lossSurface() : theme.raised();
     }
 
     private static int textColor(Result r) {
-        return r.outcome() > 0 ? 0xFFB5F5D0 : r.outcome() < 0 ? 0xFFFFC0C8 : 0xFFBBCDDD;
+        var theme = palette();
+        return r.outcome() > 0 ? theme.winChipText() : r.outcome() < 0 ? theme.lossChipText() : theme.raisedText();
     }
 
     private static List<Component> tooltip(Result r) {

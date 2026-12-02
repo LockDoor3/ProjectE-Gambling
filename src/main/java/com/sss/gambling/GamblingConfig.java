@@ -9,6 +9,7 @@ final class GamblingConfig {
     static final ForgeConfigSpec.LongValue MIN, MAX;
     static final ForgeConfigSpec.BooleanValue CRASH, ROULETTE, UPGRADER, MINES;
     static final ForgeConfigSpec.BooleanValue RESULT_SOUNDS;
+    static final ForgeConfigSpec.EnumValue<GamblingPalette> GUI_THEME;
     static final ForgeConfigSpec.IntValue RESULT_VOLUME;
     static final ForgeConfigSpec.IntValue ROULETTE_DURATION, UPGRADE_DURATION;
     static final ForgeConfigSpec.BooleanValue CRASH_AUTO;
@@ -21,7 +22,7 @@ final class GamblingConfig {
                 .defineInRange("rtp", 9500, 100, GamblingRules.SCALE);
         MIN = b.defineInRange("minimumWager", 100L, 1, GamblingRules.MAX_AMOUNT);
         MAX = b.defineInRange("maximumWager", 10_000_000L, 1, GamblingRules.MAX_AMOUNT);
-        MULTIPLIER = b.comment("Crash, Roulette and Minesweeper cap in hundredths. 5000 means 50x.")
+        MULTIPLIER = b.comment("Crash and Roulette cap in hundredths. 5000 means 50x.")
                 .defineInRange("maximumMultiplier", 5000, 101, 10_000);
         COOLDOWN = b.defineInRange("cooldownMillis", 1000, 100, 60_000);
         CRASH = b.define("crashEnabled", true);
@@ -32,6 +33,8 @@ final class GamblingConfig {
                 .define("legacyImported", false);
         SPEC = b.build();
         var client = new ForgeConfigSpec.Builder();
+        GUI_THEME = client.comment("Color theme used by the Project Gambling interface.")
+                .defineEnum("theme", GamblingPalette.BLUE);
         RESULT_SOUNDS = client.define("resultSounds", true);
         RESULT_VOLUME = client.defineInRange("resultVolume", 100, 0, 100);
         ROULETTE_DURATION = client.defineInRange("rouletteTenths", 20, 10, 30);

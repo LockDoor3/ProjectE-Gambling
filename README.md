@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Minecraft-1.20.1-4D7C36?style=flat-square" alt="Minecraft 1.20.1">
   <img src="https://img.shields.io/badge/Forge-47.4.28%2B-E09542?style=flat-square" alt="Forge 47.4.28 or later in the 47.x series">
   <img src="https://img.shields.io/badge/Java-17-C55530?style=flat-square" alt="Java 17">
-  <img src="https://img.shields.io/badge/Release-1.0.0-8652C7?style=flat-square" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/Forge_release-1.0.2-8652C7?style=flat-square" alt="Forge release 1.0.2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238357?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -54,7 +54,7 @@ The interface is available in English, Russian, German, French, Spanish, Brazili
 | --- | --- |
 | [Installation](docs/INSTALL.md) | Downloads, version requirements, client and server setup, and upgrades |
 | [Game guide](GUIDE.md) | Game rules, controls, EMC shortcuts, and server configuration |
-| [Changelog](CHANGELOG.md) | Changes in release 1.0.0 |
+| [Changelog](CHANGELOG.md) | Changes in the Forge and NeoForge releases |
 | [Third-party notices](THIRD-PARTY.md) | Information about audio assets and dependencies |
 
 ### For developers

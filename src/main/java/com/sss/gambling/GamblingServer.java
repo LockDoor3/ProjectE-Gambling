@@ -44,7 +44,7 @@ public final class GamblingServer {
 
     private record Crash(UUID id, long start, long wager, int point, int cap, int autoTarget) {}
 
-    private record MineRound(UUID id, long wager, int count, int mask, int rtp, long cap) {}
+    private record MineRound(UUID id, long wager, int count, int mask, int rtp) {}
 
     static void handle(ServerPlayer player, Request request) {
         if (player == null || !validMenu(player, request.menu())) return;
@@ -136,9 +136,7 @@ public final class GamblingServer {
             case MINES -> {
                 int count = r.choice();
                 if (count < 1 || count >= GamblingRules.MINE_CELLS) return "choice";
-                long cap = GamblingRules.multiply(wager, limits.multiplier(), 100);
-                if (GamblingRules.minesPayout(wager, count, 1, limits.rtp()) > cap) return "payout";
-                s.mineRound = new MineRound(round, wager, count, GamblingRules.minesMask(RANDOM, count), limits.rtp(), cap);
+                s.mineRound = new MineRound(round, wager, count, GamblingRules.minesMask(RANDOM, count), limits.rtp());
                 s.mineBoard = new MineBoard(count, 0, -1, 0, wager, 0, true);
                 debit(player, emc, round, wager);
                 return "running";
@@ -172,8 +170,7 @@ public final class GamblingServer {
         int picks = Integer.bitCount(revealed);
         long payout = GamblingRules.minesPayout(round.wager(), round.count(), picks, round.rtp());
         s.mineBoard = new MineBoard(round.count(), revealed, -1, 0, round.wager(), payout, true);
-        if (picks == GamblingRules.MINE_CELLS - round.count()
-                || GamblingRules.minesPayout(round.wager(), round.count(), picks + 1, round.rtp()) > round.cap()) {
+        if (picks == GamblingRules.MINE_CELLS - round.count()) {
             settleMines(p, emc, s, payout, -1);
             return "result";
         }
@@ -212,8 +209,10 @@ public final class GamblingServer {
         MineRound round = s.mineRound;
         s.mineRound = null;
         int revealed = s.mineBoard.revealed();
+        long reachedPayout = revealed == 0 ? round.wager() : s.mineBoard.payout();
         s.mineBoard = new MineBoard(round.count(), revealed, exploded, exploded >= 0 ? round.mask() : 0, round.wager(), payout, false);
-        settlePending(p, emc, s, round.id(), new Result(round.id(), MINES, round.wager(), payout, Integer.bitCount(revealed)));
+        settlePending(p, emc, s, round.id(), new Result(round.id(), MINES, round.wager(), payout,
+                Integer.bitCount(revealed), reachedPayout));
     }
 
     private static void debit(ServerPlayer p, IKnowledgeProvider emc, UUID id, long wager) {
@@ -241,6 +240,7 @@ public final class GamblingServer {
         entry.putLong("wager", result.wager());
         entry.putLong("payout", result.payout());
         entry.putInt("detail", result.detail());
+        if (result.minesReachedPayout() >= 0) entry.putLong("minesReachedPayout", result.minesReachedPayout());
         ListTag history = data.getList("history", Tag.TAG_COMPOUND);
         initTotals(data, history);
         var byGame = initGameTotals(data, history);
@@ -268,8 +268,10 @@ public final class GamblingServer {
         for (Tag tag : history) {
             CompoundTag entry = (CompoundTag) tag;
             if (!entry.hasUUID("id")) entry.putUUID("id", UUID.randomUUID());
+            long reachedPayout = entry.contains("minesReachedPayout", Tag.TAG_LONG)
+                    ? entry.getLong("minesReachedPayout") : Result.UNKNOWN_MINES_PAYOUT;
             results.add(new Result(entry.getUUID("id"), entry.getInt("game"), entry.getLong("wager"),
-                    entry.getLong("payout"), entry.getInt("detail")));
+                    entry.getLong("payout"), entry.getInt("detail"), reachedPayout));
         }
         Crash round = s.running;
         reply(p, new State(s.menu, s.token, emc.getEmc().toString(), GamblingConfig.limits(),

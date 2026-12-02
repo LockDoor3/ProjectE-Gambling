@@ -11,7 +11,7 @@ See the [installation guide](docs/INSTALL.md) for downloads, client and dedicate
 - **Crash.** The multiplier grows along a curve and doubles every 7.5 seconds until settlement or the cap. The right panel shows the wager, quick wager controls, and the potential payout. Recent rounds appear in a horizontal bar at the top of each game. Hover a result for details.
 - **Roulette.** Bet on even, odd, zero, or one of three ranges: 1–12, 13–24, and 25–36. Each range covers 12 of 37 outcomes. Nine numbers are visible on the reel, and the landed number briefly grows after the spin. Payouts are rounded down to whole EMC.
 - **Upgrader.** Enter a wager and target payout or use the 1.5×, 2×, 5×, or 10× target presets. The colored dial shows the chance and its rating. The win chance is RTP × wager ÷ target payout. The minimum is 1%, and the absolute maximum is 100× the wager.
-- **Minesweeper.** Choose between 1 and 24 mines on a 5×5 board. Safe tiles animate when revealed. Hitting a mine reveals all mine positions. The center of the cash-out button shows the current multiplier. The game pays out automatically if every safe tile has been found or the next reveal would exceed the multiplier cap.
+- **Minesweeper.** Choose between 1 and 24 mines on a 5×5 board. Safe tiles animate when revealed. Hitting a mine reveals all mine positions. The center of the cash-out button shows the current multiplier. Growth slows above 50×, and the highest possible multiplier stays below 300×. The slowdown lowers the expected return for deep runs. Finding every safe tile pays out automatically.
 
 Gambling uses your ProjectE EMC balance and saves statistics and the latest 50 results. Closing Gambling keeps Crash and Minesweeper rounds active while the Transmutation screen remains open. Leaving Transmutation or disconnecting settles the active round as a loss. After an unplanned restart, the server refunds unsettled wagers that were saved in player data.
 
@@ -25,11 +25,13 @@ Crash supports optional auto cashout at the chosen multiplier if it was reached 
 
 Settings let you choose separate durations of 1.0–3.0 seconds for Roulette and Upgrader. Duration changes apply to the next animation. Minesweeper tiles animate for 500 ms without delaying tile selection.
 
+Open **Settings → Theme** to choose Blue, Gray, Purple, Green, or White. Each option previews its colors. Changes apply immediately and the client remembers your choice.
+
 Wager and target fields accept EMC shortcuts such as `1k`, `1kk`, `1m`, `1b`, and `1t`. Decimal quantities such as `1.5k` are accepted when they resolve to a whole number of EMC.
 
 ## Configuration
 
-Forge creates `serverconfig/projecte_gambling-server.toml` in each world folder. Defaults are 95% RTP, wagers from 100 to 10,000,000 EMC, a 50× multiplier cap for Crash, Roulette and Minesweeper, and a one-second cooldown. The wager limits apply to the stake. Payouts scale with the stake and the game multiplier. Existing worlds keep their saved wager limits. Each game can be disabled. Animation, local result sounds, and result volume preferences are saved in `config/projecte_gambling-client.toml`.
+Forge creates `serverconfig/projecte_gambling-server.toml` in each world folder. Defaults are 95% RTP, wagers from 100 to 10,000,000 EMC, a 50× multiplier cap for Crash and Roulette, and a one-second cooldown. The wager limits apply to the stake. Payouts scale with the stake and the game multiplier. Existing worlds keep their saved wager limits. Each game can be disabled. Animation, local result sounds, and result volume preferences are saved in `config/projecte_gambling-client.toml`.
 
 Use `/projecte_gambling set maxlimit <amount>` or `/projecte_gambling set minlimit <amount>` to update and save the world's limits in-game. The commands require cheats in single-player or permission level 2 on a dedicated server.
 

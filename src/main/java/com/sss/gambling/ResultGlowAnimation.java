@@ -4,15 +4,18 @@ final class ResultGlowAnimation {
     static final int DURATION = 500;
     private long started;
     private int game;
-    private int color;
+    private int outcome;
 
     void start(GamblingNetwork.Result result, long now) {
         game = result.game();
         started = now;
-        color = result.outcome() > 0 ? 0xFF70DCA0 : result.outcome() < 0 ? 0xFFFF697D : GamblingTheme.ACCENT;
+        outcome = result.outcome();
     }
 
-    int color() { return color; }
+    int color() {
+        var theme = GamblingTheme.palette();
+        return outcome > 0 ? theme.winGlow() : outcome < 0 ? theme.lossGlow() : theme.accent;
+    }
 
     float amount(int game, long now, boolean animated) {
         return !animated || this.game != game || started == 0 ? 0 : intensity(now - started);

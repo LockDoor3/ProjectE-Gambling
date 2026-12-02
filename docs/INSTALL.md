@@ -10,9 +10,9 @@
 | Java | **17** |
 | Forge | **47.4.28 or later in the 47.x series** · [Forge downloads][forge] |
 | ProjectE | **PE1.0.1 for Minecraft 1.20.1** · [Download ProjectE][projecte] |
-| Project Gambling | **1.0.0** · [Download from CurseForge][curseforge] |
+| Project Gambling | **1.0.2** · [Download from CurseForge][curseforge] |
 
-Download the two mod JARs separately. The Gambling file is named `projecte_gambling-1.0.0.jar`.
+Download the two mod JARs separately. For Minecraft 1.20.1, the Gambling file is `ProjectGambling-1.0.2-1.20.1.jar`. For Minecraft 1.21.1, use `ProjectGambling-1.0.0-1.21.1.jar` with Java 21, NeoForge 21.1.209 or newer in the 21.1 series, and ProjectE PE1.1.0.
 
 ## Singleplayer
 
@@ -33,7 +33,7 @@ Forge creates a config for each world at `<world>/serverconfig/projecte_gambling
 
 1. Stop Minecraft or the server and back up the world folder.
 2. Move the older Gambling JAR out of `mods/`, then place the new JAR there. Update both sides in multiplayer.
-3. Load the world. Version 1.0.0 migrates supported legacy settings, player history, and statistics. Values already customized in the new config take precedence.
+3. Load the world. The mod migrates supported legacy settings, player history, and statistics. Values already customized in the new config take precedence.
 
 To roll back, restore the world backup made before the upgrade.
 

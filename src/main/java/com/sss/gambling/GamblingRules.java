@@ -14,6 +14,8 @@ final class GamblingRules {
     private static final Pattern EMC_INPUT = Pattern.compile("(\\d+(?:[.,]\\d+)?)(kk|[kmbt])?");
     static final int ROULETTE_CHOICES = 6;
     static final int MINE_CELLS = 25;
+    static final int MINES_SLOWDOWN_START = 50;
+    private static final double MINES_GROWTH_SCALE = 20;
     private static final double CRASH_DOUBLING_MS = 7500;
 
     static long multiply(long wager, int numerator, int denominator) {
@@ -105,13 +107,22 @@ final class GamblingRules {
     }
 
     static long minesPayout(long wager, int mines, int picks, int rtp) {
-        BigInteger numerator = BigInteger.valueOf(wager).multiply(BigInteger.valueOf(rtp));
+        BigInteger numerator = BigInteger.valueOf(rtp);
         BigInteger denominator = BigInteger.valueOf(SCALE);
         for (int i = 0; i < picks; i++) {
             numerator = numerator.multiply(BigInteger.valueOf(MINE_CELLS - i));
             denominator = denominator.multiply(BigInteger.valueOf(MINE_CELLS - mines - i));
         }
-        return numerator.divide(denominator).longValueExact();
+        if (numerator.compareTo(denominator.multiply(BigInteger.valueOf(MINES_SLOWDOWN_START))) <= 0) {
+            return numerator.multiply(BigInteger.valueOf(wager)).divide(denominator).longValueExact();
+        }
+
+        // Logarithmic growth joins the original curve at 50x with the same slope.
+        double rawMultiplier = numerator.doubleValue() / denominator.doubleValue();
+        double multiplier = MINES_SLOWDOWN_START
+                + MINES_GROWTH_SCALE * StrictMath.log1p((rawMultiplier - MINES_SLOWDOWN_START) / MINES_GROWTH_SCALE);
+        return BigDecimal.valueOf(multiplier).multiply(BigDecimal.valueOf(wager))
+                .setScale(0, RoundingMode.DOWN).longValueExact();
     }
 
     private GamblingRules() {}
