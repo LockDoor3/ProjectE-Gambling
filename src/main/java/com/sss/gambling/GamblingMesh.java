@@ -31,7 +31,8 @@ final class GamblingMesh {
         var buffer = Tesselator.getInstance().getBuilder();
         buffer.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
         drawing.accept(new GamblingMesh(buffer, g.pose().last().pose()));
-        var batch = buffer.end();
+        var batch = buffer.endOrDiscardIfEmpty();
+        if (batch == null) return;
         var shader = RenderSystem.getShader();
         boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
         int srcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB), dstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);

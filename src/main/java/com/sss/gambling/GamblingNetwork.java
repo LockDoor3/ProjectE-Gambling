@@ -12,13 +12,14 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 final class GamblingNetwork {
-    static final int STATUS = 0, CRASH = 1, ROULETTE = 2, UPGRADER = 3, MINES = 4;
-    static final int CASH_OUT = 5, MINE_REVEAL = 6, MINE_CASH_OUT = 7;
-    static final int HISTORY_LIMIT = 50;
-    private static final int EMC_DECIMAL_LENGTH = 32767;
+    static final int STATUS = 0, CRASH = 1, ROULETTE = 2, UPGRADER = 3, MINES = 4, CASES = 5;
+    static final int CASH_OUT = 6, MINE_REVEAL = 7, MINE_CASH_OUT = 8;
+    static final int HISTORY_PER_GAME = 100;
+    static final int HISTORY_LIMIT = CASES * HISTORY_PER_GAME;
+    static final int EMC_DECIMAL_LENGTH = 32767;
     static final UUID EMPTY = new UUID(0, 0);
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            new ResourceLocation(ProjectEGambling.ID, "main"), () -> "11", "11"::equals, "11"::equals);
+            new ResourceLocation(ProjectEGambling.ID, "main"), () -> "16", "16"::equals, "16"::equals);
 
     record Request(int action, int menu, UUID token, long wager, long target, int choice) {
         void write(FriendlyByteBuf b) {
@@ -33,12 +34,12 @@ final class GamblingNetwork {
         }
     }
 
-    record Limits(int rtp, long min, long max, int multiplier, int enabled) {
+    record Limits(int rtp, long min, long max, int rouletteCap, int enabled) {
         boolean allows(int game) { return (enabled & (1 << (game - 1))) != 0; }
 
         void write(FriendlyByteBuf b) {
             b.writeInt(rtp).writeLong(min).writeLong(max);
-            b.writeInt(multiplier).writeByte(enabled);
+            b.writeInt(rouletteCap).writeByte(enabled);
         }
 
         static Limits read(FriendlyByteBuf b) {
@@ -47,12 +48,24 @@ final class GamblingNetwork {
         }
     }
 
-    record Result(UUID id, int game, long wager, long payout, int detail, long minesReachedPayout) {
+    record Result(UUID id, int game, long wager, long payout, int detail, long minesReachedPayout,
+                  long completedAt, int finalCrash) {
         static final long UNKNOWN_MINES_PAYOUT = -1;
+        static final int UNKNOWN_CRASH_POINT = -1;
 
         Result(UUID id, int game, long wager, long payout, int detail) {
             this(id, game, wager, payout, detail, UNKNOWN_MINES_PAYOUT);
         }
+
+        Result(UUID id, int game, long wager, long payout, int detail, long minesReachedPayout) {
+            this(id, game, wager, payout, detail, minesReachedPayout, 0);
+        }
+
+        Result(UUID id, int game, long wager, long payout, int detail, long minesReachedPayout, long completedAt) {
+            this(id, game, wager, payout, detail, minesReachedPayout, completedAt, UNKNOWN_CRASH_POINT);
+        }
+
+        boolean crashCashout() { return game == CRASH && payout > 0 && detail >= 100; }
 
         int outcome() {
             if (game == MINES) return payout > 0 ? 1 : -1;
@@ -68,10 +81,12 @@ final class GamblingNetwork {
 
         void write(FriendlyByteBuf b) {
             b.writeUUID(id);
-            b.writeByte(game).writeLong(wager).writeLong(payout).writeInt(detail).writeLong(minesReachedPayout);
+            b.writeByte(game).writeLong(wager).writeLong(payout).writeInt(detail).writeLong(minesReachedPayout)
+                    .writeLong(completedAt).writeInt(finalCrash);
         }
         static Result read(FriendlyByteBuf b) {
-            return new Result(b.readUUID(), b.readUnsignedByte(), b.readLong(), b.readLong(), b.readInt(), b.readLong());
+            return new Result(b.readUUID(), b.readUnsignedByte(), b.readLong(), b.readLong(), b.readInt(), b.readLong(),
+                    b.readLong(), b.readInt());
         }
     }
 
@@ -94,7 +109,7 @@ final class GamblingNetwork {
     record State(int menu, UUID token, String balance, Limits limits, int crashTime,
                  int cap, long wager, String status, long played, long wins, String net,
                  String turnover, String paid, boolean partialTotals, List<Result> history, MineBoard mines,
-                 List<Totals> gameTotals) {
+                 List<Totals> gameTotals, CasesStatistics casesStats, boolean betReady) {
         void write(FriendlyByteBuf b) {
             b.writeInt(menu);
             b.writeUUID(token).writeUtf(balance, EMC_DECIMAL_LENGTH);
@@ -109,6 +124,8 @@ final class GamblingNetwork {
             b.writeByte(mines.count()).writeInt(mines.revealed()).writeByte(mines.exploded()); b.writeInt(mines.visibleMines());
             b.writeLong(mines.wager()).writeLong(mines.payout()).writeBoolean(mines.active());
             gameTotals.forEach(total -> total.write(b));
+            casesStats.write(b);
+            b.writeBoolean(betReady);
         }
 
         static State read(FriendlyByteBuf b) {
@@ -129,10 +146,10 @@ final class GamblingNetwork {
             for (int i = 0; i < count; i++) history.add(Result.read(b));
             MineBoard mines = new MineBoard(b.readUnsignedByte(), b.readInt(), b.readByte(), b.readInt(),
                     b.readLong(), b.readLong(), b.readBoolean());
-            List<Totals> totals = new ArrayList<>(MINES + 1);
-            for (int i = 0; i <= MINES; i++) totals.add(Totals.read(b));
+            List<Totals> totals = new ArrayList<>(CASES + 1);
+            for (int i = 0; i <= CASES; i++) totals.add(Totals.read(b));
             return new State(menu, token, balance, limits, crash, cap, wager, status, played, wins, net,
-                    turnover, paid, partial, history, mines, totals);
+                    turnover, paid, partial, history, mines, totals, CasesStatistics.read(b), b.readBoolean());
         }
     }
 

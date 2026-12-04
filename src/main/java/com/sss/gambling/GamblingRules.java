@@ -9,9 +9,11 @@ import java.util.regex.Pattern;
 final class GamblingRules {
     static final int SCALE = 10_000;
     static final int HUNDREDTHS = 100;
+    static final int CRASH_MAX_MULTIPLIER = 1000 * HUNDREDTHS;
     static final long MAX_AMOUNT = 1_000_000_000_000L;
     static final long MAX_INPUT = 100 * MAX_AMOUNT;
     private static final Pattern EMC_INPUT = Pattern.compile("(\\d+(?:[.,]\\d+)?)(kk|[kmbt])?");
+    private static final Pattern CRASH_AUTO_INPUT = Pattern.compile("[0-9]+(?:[.,][0-9]{1,2})?");
     static final int ROULETTE_CHOICES = 6;
     static final int MINE_CELLS = 25;
     static final int MINES_SLOWDOWN_START = 50;
@@ -69,8 +71,18 @@ final class GamblingRules {
         return Math.max(wager + 1, Math.min(max, rounded));
     }
 
-    static boolean validAutoTarget(long target, int cap) {
-        return target == 0 || target >= 101 && target <= cap;
+    static boolean validAutoTarget(long target) {
+        return target == 0 || target > HUNDREDTHS && target <= CRASH_MAX_MULTIPLIER;
+    }
+
+    static int parseCrashAutoTarget(String text) {
+        if (!CRASH_AUTO_INPUT.matcher(text).matches()) return -1;
+        try {
+            int target = new BigDecimal(text.replace(',', '.')).movePointRight(2).intValueExact();
+            return target != 0 && validAutoTarget(target) ? target : -1;
+        } catch (ArithmeticException ignored) {
+            return -1;
+        }
     }
 
     static boolean crashAutoReached(int now, int point, int target) {
@@ -97,7 +109,11 @@ final class GamblingRules {
     }
 
     static int crashAt(long millis) {
-        return (int) Math.min(10_000, 100 * Math.pow(2, Math.max(0, millis) / CRASH_DOUBLING_MS));
+        return (int) Math.min(CRASH_MAX_MULTIPLIER, HUNDREDTHS * Math.pow(2, Math.max(0, millis) / CRASH_DOUBLING_MS));
+    }
+
+    static double crashTimeAt(double multiplier) {
+        return CRASH_DOUBLING_MS * Math.log(Math.max(100, multiplier) / 100) / Math.log(2);
     }
 
     static int minesMask(java.util.random.RandomGenerator random, int mines) {

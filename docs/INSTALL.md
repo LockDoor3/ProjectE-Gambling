@@ -6,13 +6,13 @@
 
 | Component | Version |
 | --- | --- |
-| Minecraft Java Edition | **1.20.1** |
-| Java | **17** |
-| Forge | **47.4.28 or later in the 47.x series** · [Forge downloads][forge] |
-| ProjectE | **PE1.0.1 for Minecraft 1.20.1** · [Download ProjectE][projecte] |
-| Project Gambling | **1.0.2** · [Download from CurseForge][curseforge] |
+| Minecraft | 1.20.1 |
+| Java | 17 |
+| Loader | [Forge 47.4.28 or later in 47.x][forge] |
+| ProjectE | [PE1.0.1][projecte] |
+| Project Gambling | `ProjectGambling-1.0.3-1.20.1.jar` |
 
-Download the two mod JARs separately. For Minecraft 1.20.1, the Gambling file is `ProjectGambling-1.0.2-1.20.1.jar`. For Minecraft 1.21.1, use `ProjectGambling-1.0.0-1.21.1.jar` with Java 21, NeoForge 21.1.209 or newer in the 21.1 series, and ProjectE PE1.1.0.
+Download ProjectE and [Project Gambling][curseforge] separately for Minecraft 1.20.1.
 
 ## Singleplayer
 
@@ -23,11 +23,11 @@ Download the two mod JARs separately. For Minecraft 1.20.1, the Gambling file is
 
 ## Dedicated server
 
-1. Stop the server and confirm that it runs **Minecraft 1.20.1**, a compatible **Forge 47.x** build, and **Java 17**.
+1. Stop the server and match its Minecraft version, loader, and Java version to the table above.
 2. Put both JARs in the server's `mods/` folder. Each player needs the same mod versions in their own profile's `mods/` folder.
 3. Start the server and join. Open the Transmutation Table or Tablet, then select **Gambling**.
 
-Forge creates a config for each world at `<world>/serverconfig/projecte_gambling-server.toml`. See the [game guide](../GUIDE.md#configuration) for settings and administrator commands.
+The loader creates the world configuration at `<world>/serverconfig/projecte_gambling-server.toml`. See the [game guide](../GUIDE.md#configuration) for settings and administrator commands.
 
 ## Upgrade from an older build
 
@@ -40,7 +40,7 @@ To roll back, restore the world backup made before the upgrade.
 ## If the button is missing
 
 - Check **Mods** in the Minecraft main menu. Both **ProjectE** and **Project Gambling** should be listed.
-- Check that both JARs are in the active profile's `mods/` folder and that the profile uses the Forge version listed above.
+- Check that both JARs are in the active profile's `mods/` folder and match its Minecraft version and loader.
 
 [forge]: https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.1.html
 [projecte]: https://www.curseforge.com/minecraft/mc-mods/projecte/files/4901949

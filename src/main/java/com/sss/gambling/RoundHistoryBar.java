@@ -3,6 +3,10 @@ package com.sss.gambling;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -11,7 +15,8 @@ import static com.sss.gambling.GamblingNetwork.*;
 import static com.sss.gambling.GamblingTheme.*;
 
 final class RoundHistoryBar {
-    private static final int MAX_CHIPS = 12, GAP = 3, HEIGHT = 16;
+    private static final int GAP = 3, HEIGHT = 16;
+    private static final float HISTORY_EDGE_FADE = .125f;
     private List<Result> results = List.of();
     private int game = -1;
     private long changed;
@@ -22,40 +27,81 @@ final class RoundHistoryBar {
         game = -1;
     }
 
-    List<Component> draw(GuiGraphics g, Font font, State state, int section, int left, int top, int width,
-                         int mx, int my, long now, boolean animate) {
-        if (state == null || width < 18) return List.of();
+    Result draw(GuiGraphics g, Font font, State state, int section, int left, int top, int width,
+                int mx, int my, long now, boolean animate, int panelOpacity) {
+        if (state == null || width < 18) return null;
         if (game != section) {
             game = section;
             results = state.history().stream().filter(result -> result.game() == section)
                     .filter(result -> result.game() != UPGRADER || result.detail() >= 2)
                     .filter(result -> result.game() != CRASH || result.detail() >= 0)
-                    .limit(MAX_CHIPS).toList();
+                    .toList();
         }
-        if (results.isEmpty()) return List.of();
-        int widest = 21;
-        for (Result result : results) widest = Math.max(widest, font.width(label(result)) + 8);
-        int chip = Math.min(width, widest), pitch = chip + GAP;
-        int count = Math.min(results.size(), (width + GAP) / pitch);
-        if (count == 0) return List.of();
-        int begin = left + width - (count * pitch - GAP);
+        if (results.isEmpty()) return null;
+        int right = left + width;
+        int newest = chipWidth(font, label(results.get(0)), section, width);
         boolean recentGame = !state.history().isEmpty() && state.history().get(0).game() == section;
-        float offset = animate && recentGame ? (float) (pitch * (1 - ease((now - changed) / 165.0))) : 0;
+        float offset = animate && recentGame ? (float) ((newest + GAP) * (1 - ease((now - changed) / 165.0))) : 0;
+        float edge = right + offset;
+        boolean overflow = false;
         Result hovered = null;
-        g.enableScissor(begin, top, left + width, top + HEIGHT);
+        g.enableScissor(left, top, right, top + HEIGHT);
         try {
-            for (int i = 0; i < count; i++) {
-                Result result = results.get(count - 1 - i);
-                float x = begin + i * pitch + offset;
-                GamblingShapes.rect(g, x, top, chip, HEIGHT, HEIGHT / 2f, color(result));
-                String text = font.plainSubstrByWidth(label(result), chip - 4);
-                g.drawString(font, text, (int) (x + (chip - font.width(text)) / 2f), top + 4, textColor(result), false);
-                if (mx >= Math.max(begin, x) && mx < x + chip && my >= top && my < top + HEIGHT) hovered = result;
+            for (Result result : results) {
+                if (edge <= left) {
+                    overflow = true;
+                    break;
+                }
+                String label = label(result);
+                int chip = chipWidth(font, label, section, width);
+                float x = edge - chip;
+                edge = x - GAP;
+                if (x < left) overflow = true;
+                if (x >= right) continue;
+                int inset = 0;
+                if (section == CASES) {
+                    int item = CasesRules.Outcome.decode(result.detail()).item();
+                    GamblingShapes.outline(g, x, top, chip, HEIGHT, HEIGHT / 2f, CasesView.border(item), CasesView.surface(item));
+                    g.pose().pushPose();
+                    try {
+                        g.pose().translate(x + 4, top + 3, 0);
+                        g.pose().scale(.625f, .625f, 1);
+                        CasesView.item(g, item, 0, 0);
+                    } finally {
+                        g.pose().popPose();
+                    }
+                    inset = 13;
+                } else {
+                    GamblingShapes.rect(g, x, top, chip, HEIGHT, HEIGHT / 2f, color(result));
+                }
+                String text = font.plainSubstrByWidth(label, chip - inset - 4);
+                g.drawString(font, text, (int) (x + (chip + inset - font.width(text)) / 2f), top + 4,
+                        section == CASES ? CasesView.cardText() : textColor(result), false);
+                if (mx >= Math.max(left, x) && mx < Math.min(right, x + chip)
+                        && my >= top && my < top + HEIGHT) hovered = result;
+            }
+            if (overflow) {
+                float fade = Math.min(width * HISTORY_EDGE_FADE, Math.max(0, width - newest - GAP));
+                int surface = palette().panel;
+                g.pose().pushPose();
+                try {
+                    // Finish the item batches and cover their own model depth as well as that of the chips.
+                    g.flush();
+                    g.pose().translate(0, 0, 220);
+                    GamblingShapes.gradient(g, left, top - 1, fade, HEIGHT + 2, 0,
+                            GamblingMesh.alpha(surface, panelOpacity), GamblingMesh.alpha(surface, 0), true);
+                } finally {
+                    g.pose().popPose();
+                }
             }
         } finally {
             g.disableScissor();
         }
-        return hovered == null ? List.of() : tooltip(hovered);
+        return hovered;
+    }
+
+    private static int chipWidth(Font font, String label, int section, int available) {
+        return Math.min(available, Math.max(21, font.width(label) + (section == CASES ? 20 : 8)));
     }
 
     private static String label(Result result) {
@@ -65,6 +111,7 @@ final class RoundHistoryBar {
             case UPGRADER -> result.detail() < 2 ? "—"
                     : String.format(Locale.ROOT, "%.2f%%", (result.detail() - 2) / 10_000.0);
             case MINES -> minesLabel(result);
+            case CASES -> CasesView.multiplier(CasesRules.Outcome.decode(result.detail()).multiplier());
             default -> multiple((double) result.payout() / result.wager());
         };
     }
@@ -88,7 +135,7 @@ final class RoundHistoryBar {
         return r.outcome() > 0 ? theme.winChipText() : r.outcome() < 0 ? theme.lossChipText() : theme.raisedText();
     }
 
-    private static List<Component> tooltip(Result r) {
+    static List<Component> tooltip(Result r) {
         String outcome = r.outcome() > 0 ? "success" : r.outcome() == 0 ? "round.even" : "loss";
         Component detail = switch (r.game()) {
             case ROULETTE -> t("round.number", label(r));
@@ -97,12 +144,24 @@ final class RoundHistoryBar {
         };
         List<Component> lines = new ArrayList<>();
         lines.add(t("round.wager", GamblingScreen.format(r.wager())));
-        lines.add(t("round.result", t(outcome)));
-        lines.add(detail);
+        if (r.game() == CRASH) {
+            lines.add(t("round.cashout_multiplier", r.crashCashout() ? label(r) : "—"));
+            lines.add(t("round.final_crash_multiplier", r.finalCrash() < 0 ? "—" : multiple(r.finalCrash() / 100.0)));
+        } else {
+            lines.add(t("round.result", t(outcome)));
+            lines.add(detail);
+        }
         if (r.game() == ROULETTE) lines.add(t("round.multiplier", multiple((double) r.payout() / r.wager())));
         lines.add(t("round.paid", GamblingScreen.format(r.payout())));
         lines.add(t("net", GamblingScreen.signed(java.math.BigInteger.valueOf(r.payout() - r.wager()))));
+        if (r.game() == CRASH && r.completedAt() > 0) lines.add(Component.literal(roundDate(r.completedAt())));
         return lines;
+    }
+
+    static String roundDate(long completedAt) {
+        return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+                .withLocale(GamblingClient.locale()).withZone(ZoneId.systemDefault())
+                .format(Instant.ofEpochMilli(completedAt));
     }
 
     private static Component t(String key, Object... args) {

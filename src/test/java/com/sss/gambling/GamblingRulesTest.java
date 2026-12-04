@@ -9,9 +9,12 @@ public final class GamblingRulesTest {
     private static final long LARGE_LEGACY_MINES_PAYOUT = 5_200_300_000_000_000_000L;
 
     public static void main(String[] args) {
+        checkCases();
         GamblingPaletteTest.verify();
         checkReleaseCompatibility();
         checkVisualResults();
+        checkCrashPlayback();
+        checkExtendedCrash();
         checkAutoAndFormatting();
         checkMineAutoOpen();
         for (int choice = 0; choice < GamblingRules.ROULETTE_CHOICES; choice++) {
@@ -53,7 +56,8 @@ public final class GamblingRulesTest {
         check(GamblingRules.roulettePayout(1, RTP, 0) == 1, "Rounding must be down");
         check(GamblingRules.crashPoint(0, RTP, 500) == 500, "Crash cap");
         check(GamblingRules.crashAt(0) == 100 && GamblingRules.crashAt(7500) == 200
-                && GamblingRules.crashAt(15000) == 400 && GamblingRules.crashAt(1_000_000) == 10_000, "Crash clock");
+                && GamblingRules.crashAt(15000) == 400
+                && GamblingRules.crashAt(1_000_000) == GamblingRules.CRASH_MAX_MULTIPLIER, "Crash clock");
         check(GamblingRules.upgradeGrade(0.0499) == 0 && GamblingRules.upgradeGrade(0.05) == 1
                 && GamblingRules.upgradeGrade(0.35) == 2 && GamblingRules.upgradeGrade(0.65) == 2
                 && GamblingRules.upgradeGrade(0.6501) == 3 && GamblingRules.upgradeGrade(0.85) == 3
@@ -136,9 +140,17 @@ public final class GamblingRulesTest {
                 "Legacy Mines history only displays a multiplier when it can be recovered");
         var board = new GamblingNetwork.MineBoard(13, (1 << 12) - 1, -1, 0,
                 GamblingRules.MAX_AMOUNT, LARGE_LEGACY_MINES_PAYOUT, false);
+        var caseDrop = new CasesRules.Outcome(CasesRules.Difficulty.HARD, 6, 10_000);
+        var caseResult = new GamblingNetwork.Result(java.util.UUID.randomUUID(), GamblingNetwork.CASES, WAGER,
+                caseDrop.payout(WAGER), caseDrop.encode(), GamblingNetwork.Result.UNKNOWN_MINES_PAYOUT, 1_800_000_000_000L);
+        var caseStats = checkCasesStatistics(caseResult);
+        var oldCrash = new GamblingNetwork.Result(java.util.UUID.randomUUID(), GamblingNetwork.CRASH, 50_000, 55_000, 110);
+        var settledCrash = new GamblingNetwork.Result(java.util.UUID.randomUUID(), GamblingNetwork.CRASH,
+                50_000, 49_999_500, 99_999, GamblingNetwork.Result.UNKNOWN_MINES_PAYOUT, 1_800_000_000_000L,
+                GamblingRules.CRASH_MAX_MULTIPLIER);
         var state = new GamblingNetwork.State(4, id, huge, limits, -1, 0, 0, "result", 12, 6, "0",
-                huge, huge, false, java.util.List.of(result, minesLoss), board,
-                java.util.Collections.nCopies(5, total));
+                huge, huge, false, java.util.List.of(result, minesLoss, caseResult, oldCrash, settledCrash), board,
+                java.util.Collections.nCopies(GamblingNetwork.CASES + 1, total), caseStats, false);
         var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         try {
             state.write(buffer);
@@ -150,15 +162,153 @@ public final class GamblingRulesTest {
         System.out.println("Verified player-data migration, one-time settlement, ledger isolation and 4097-digit EMC packet");
     }
 
+    private static void checkCrashPlayback() {
+        long start = 10_000;
+        var playback = CrashPlayback.begin(start, 110, 372);
+        long middle = start + 1_000;
+        check(playback.multiplier(start) == 110 && playback.playing(start), "Playback must start at the displayed value");
+        int expected = GamblingRules.crashAt((long) GamblingRules.crashTimeAt(110) + 3_000);
+        check(Math.abs(playback.multiplier(middle) - expected) < 1.1, "Playback follows the existing Crash curve at 3×");
+        long end = start + (long) Math.ceil(playback.duration());
+        check(playback.playing(end - 1) && !playback.playing(end) && playback.multiplier(end) == 372,
+                "Playback ends at the exact settled point and releases the client lock");
+        var cap = CrashPlayback.begin(start, 500, 500);
+        check(!cap.playing(start) && cap.multiplier(start) == 500, "Cashout at the cap needs no extra playback delay");
+        var delayed = CrashPlayback.begin(start, 450, 372);
+        check(!delayed.playing(start) && delayed.multiplier(start) == 372, "A delayed confirmation must not overshoot the final point");
+        var high = CrashPlayback.begin(start, 5_000, GamblingRules.CRASH_MAX_MULTIPLIER);
+        check(high.multiplier(start + 3000) > 5_000
+                        && high.multiplier(start + (long) Math.ceil(high.duration())) == GamblingRules.CRASH_MAX_MULTIPLIER,
+                "Extended playback must pass the former limit and stop at 1,000x");
+    }
+
+    private static void checkExtendedCrash() {
+        int cap = GamblingRules.CRASH_MAX_MULTIPLIER;
+        int[] targets = {200, 1_000, 5_001, 10_001, 20_001, 30_000, 50_001, 80_000, 99_999, cap};
+        int[] reached = new int[targets.length];
+        int rounds = 5_000_000;
+        var rng = new Random(20261204L);
+        for (int i = 0; i < rounds; i++) {
+            int point = GamblingRules.crashPoint(rng.nextDouble(), RTP, cap);
+            check(point <= cap, "Crash point exceeds cap");
+            for (int j = 0; j < targets.length && point >= targets[j]; j++) reached[j]++;
+        }
+        for (int i = 0; i < targets.length; i++) {
+            int target = targets[i];
+            double theoretical = (double) RTP / GamblingRules.SCALE * 100 / target;
+            double observed = reached[i] / (double) rounds;
+            double sigma = Math.sqrt(theoretical * (1 - theoretical) / rounds);
+            check(Math.abs(observed - theoretical) < 6 * sigma, "Extended Crash distribution at " + target);
+            System.out.printf(java.util.Locale.ROOT, "Crash %7.2fx: observed %.4f%% expected %.4f%% (%d of %d)%n",
+                    target / 100.0, observed * 100, theoretical * 100, reached[i], rounds);
+        }
+        check(GamblingRules.crashPoint(0.95 / 125.5075, RTP, cap) == 12_550,
+                "Crash rounds down to the hundredth");
+        long highestTick = (long) Math.ceil(GamblingRules.crashTimeAt(cap));
+        check(GamblingRules.crashAt(highestTick - 1) < cap && GamblingRules.crashAt(highestTick) == cap,
+                "Server clock first reaches cap at the correct tick");
+        for (int target : new int[]{5_000, 10_000, 20_000, 50_000, cap}) {
+            check(GamblingRules.validAutoTarget(target) && GamblingRules.crashAutoReached(target, target, target)
+                    && !GamblingRules.crashAutoReached(target - 1, target, target)
+                    && !GamblingRules.crashAutoReached(target, target - 1, target), "Auto Cashout boundary " + target);
+        }
+        check(GamblingRules.parseCrashAutoTarget("125.50") == 12_550
+                        && GamblingRules.parseCrashAutoTarget("250,75") == 25_075
+                        && GamblingRules.parseCrashAutoTarget("999.99") == 99_999
+                        && GamblingRules.parseCrashAutoTarget("1000.00") == cap
+                        && GamblingRules.parseCrashAutoTarget("1000.01") == -1, "Decimal Auto Cashout targets");
+        long wager = GamblingRules.MAX_AMOUNT;
+        long largest = GamblingRules.multiply(wager, cap, 100);
+        check(largest == 1_000_000_000_000_000L, "Largest Crash payout fits in a long");
+        var maxSync = java.math.BigInteger.TEN.pow(GamblingNetwork.EMC_DECIMAL_LENGTH).subtract(java.math.BigInteger.ONE);
+        var limitBeforeBet = maxSync.subtract(java.math.BigInteger.valueOf(largest - wager));
+        check(GamblingServer.canFitCrashPayout(limitBeforeBet, wager)
+                        && !GamblingServer.canFitCrashPayout(limitBeforeBet.add(java.math.BigInteger.ONE), wager),
+                "Worst-case Crash balance stays within the EMC packet boundary");
+    }
+
+    private static CasesStatistics checkCasesStatistics(GamblingNetwork.Result result) {
+        var games = new net.minecraft.nbt.CompoundTag();
+        var total = new net.minecraft.nbt.CompoundTag();
+        total.putLong("rounds", 80);
+        games.put(Integer.toString(GamblingNetwork.CASES), total);
+        var entry = new net.minecraft.nbt.CompoundTag();
+        entry.putUUID("id", result.id());
+        entry.putInt("game", result.game());
+        entry.putInt("detail", result.detail());
+        entry.putLong("wager", result.wager());
+        entry.putLong("payout", result.payout());
+        var unknown = entry.copy();
+        unknown.putUUID("id", java.util.UUID.randomUUID());
+        unknown.remove("detail");
+        var history = new net.minecraft.nbt.ListTag();
+        history.add(entry);
+        history.add(entry.copy());
+        history.add(unknown);
+        var stats = CasesStatistics.load(games, history);
+        var migrated = CasesStatistics.snapshot(stats);
+        check(migrated.rounds() == 1 && migrated.partial() && migrated.drops().get(6) == 1,
+                "Cases migration must recover known outcomes once and mark missing details");
+        var larger = new CasesRules.Outcome(CasesRules.Difficulty.EASY, CasesRules.SUPREME, 7500);
+        long wager = result.payout() * 2;
+        long payout = larger.payout(wager);
+        CasesStatistics.add(stats, larger.encode(), wager, payout);
+        var saved = CasesStatistics.snapshot(CasesStatistics.load(games.copy(), history));
+        check(saved.rounds() == 2 && saved.best() == 10_000 && saved.biggestPayout() == payout
+                        && saved.difficulties().get(0).paid().longValueExact() == payout
+                        && saved.difficulties().get(2).rounds() == 1 && saved.drops().get(CasesRules.SUPREME) == 1
+                        && saved.drops().get(CasesRules.DIVINE) == 1,
+                "Cases counters must persist independently of the visible history");
+        check(GamblingConfig.CasesSpeed.FAST.duration(CasesRules.SPIN_MS) == 2800
+                        && GamblingConfig.CasesSpeed.NORMAL.duration(CasesRules.SPIN_MS) == 4000
+                        && GamblingConfig.CasesSpeed.VERY_FAST.duration(CasesRules.SPIN_MS) == 1000,
+                "Cases spin lengths");
+        return saved;
+    }
+
+    private static void checkCases() {
+        var random = new Random(20261204);
+        int[] profitWeights = {15650, 16036, 16509};
+        for (var difficulty : CasesRules.Difficulty.ALL) {
+            long expected = 0;
+            int profit = 0;
+            int[] tickets = new int[CasesRules.ITEM_COUNT], observed = new int[CasesRules.ITEM_COUNT];
+            for (int ticket = 0; ticket < CasesRules.WEIGHT_TOTAL; ticket++) tickets[difficulty.pick(ticket)]++;
+            for (int i = 0; i < ROUNDS; i++) observed[CasesRules.roll(difficulty.ordinal(), random).item()]++;
+            for (int i = 0; i < tickets.length; i++) {
+                var drop = difficulty.drops.get(i);
+                check(tickets[i] == drop.weight() && tickets[i] > 0, "Cases exact drop weight");
+                var outcome = new CasesRules.Outcome(difficulty, i, drop.multiplier());
+                check(outcome.equals(CasesRules.Outcome.decode(outcome.encode())), "Cases detail encoding");
+                expected += (long) tickets[i] * drop.multiplier();
+                if (drop.multiplier() > 100) profit += tickets[i];
+                double chance = tickets[i] / (double) CasesRules.WEIGHT_TOTAL;
+                double deviation = Math.sqrt(ROUNDS * chance * (1 - chance));
+                check(Math.abs(observed[i] - ROUNDS * chance) < 6 * deviation, "Cases simulated distribution");
+            }
+            int factor = 1 << difficulty.ordinal();
+            check(difficulty.drops.get(0).multiplier() == 50 - 25 * difficulty.ordinal()
+                    && difficulty.drops.get(CasesRules.DIVINE).multiplier() == 2500 * factor
+                    && difficulty.drops.get(CasesRules.SUPREME).multiplier() == 7500 * factor, "Cases payout range");
+            check(expected == 98L * CasesRules.WEIGHT_TOTAL && profit == profitWeights[difficulty.ordinal()],
+                    "Cases RTP and profit chance");
+            System.out.printf("Cases %s: RTP 98.00%%; profit %.3f%%%n",
+                    difficulty, profit * 100.0 / CasesRules.WEIGHT_TOTAL);
+        }
+        check(new CasesRules.Outcome(CasesRules.Difficulty.EASY, 0, 50).payout(101) == 50, "Case payout rounds down");
+        check(new CasesRules.Outcome(CasesRules.Difficulty.HARD, CasesRules.SUPREME, 30_000).payout(GamblingRules.MAX_AMOUNT)
+                == 300L * GamblingRules.MAX_AMOUNT, "Maximum case payout");
+    }
+
     private static void checkAutoAndFormatting() {
         for (int target : new int[]{120, 150, 200, 500, 1000}) {
-            check(GamblingRules.validAutoTarget(target, 5000), "Auto preset within cap");
+            check(GamblingRules.validAutoTarget(target), "Auto preset within cap");
             check(!GamblingRules.crashAutoReached(target - 1, target, target), "Auto must wait for multiplier");
             check(GamblingRules.crashAutoReached(target + 3, target, target), "Crash tie honors reached multiplier");
             check(!GamblingRules.crashAutoReached(target + 3, target - 1, target), "Crash before target loses");
         }
-        check(!GamblingRules.validAutoTarget(100, 5000) && !GamblingRules.validAutoTarget(5001, 5000)
-                && !GamblingRules.validAutoTarget(Long.MAX_VALUE, 5000), "Auto targets validated");
+        check(!GamblingRules.validAutoTarget(100) && !GamblingRules.validAutoTarget(GamblingRules.CRASH_MAX_MULTIPLIER + 1)
+                && !GamblingRules.validAutoTarget(Long.MAX_VALUE), "Auto targets validated");
         check(GamblingRules.upgradeTarget(100_000, 50, 9500) == 190_000
                 && GamblingRules.upgradeTarget(100_000, 30, 9500) == 316_667
                 && GamblingRules.upgradeTarget(100_000, 70, 9500) == 135_714, "Chance presets use server RTP");

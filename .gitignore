@@ -22,6 +22,9 @@ mcmodsrepo/
 
 # Development runs and local reference files
 /run/
+/run-*/
+/neoforge/run/
+/neoforge/run-server/
 /run-data/
 /dev-template-reference/
 /ProjectE Gambling/

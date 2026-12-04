@@ -53,45 +53,74 @@ final class GamblingPlots {
     }
 
     static void curve(GuiGraphics g, double x, double baseline, double width, double height,
-                      double ceiling, double end, int color, int flash, float glow) {
+                      double ceiling, double end, int color, int flash, float glow, double cashout, int neutral) {
         if (width <= 0 || height <= 0) return;
         int segments = Math.max(1, (int) Math.ceil(width * end));
         double log = Math.log(ceiling);
         double tipX = x + width * end, tipY = curveY(baseline, height, ceiling, end);
+        float tipBlend = continuation(end, cashout, width);
+        int tipColor = mix(color, neutral, tipBlend);
         GamblingMesh.draw(g, mesh -> {
             var previous = new CurvePoint(x, baseline, -height * log / ((ceiling - 1) * width));
+            int previousColor = color;
             for (int i = 1; i <= segments && end > 0; i++) {
                 double fraction = end * i / segments;
                 var next = new CurvePoint(x + width * fraction, curveY(baseline, height, ceiling, fraction),
                         -height * log * Math.pow(ceiling, fraction) / ((ceiling - 1) * width));
-                mesh.quad(previous.offset(0), alpha(color, 115), new Point(previous.x(), baseline), alpha(color, 0),
-                        new Point(next.x(), baseline), alpha(color, 0), next.offset(0), alpha(color, 115));
+                int nextColor = mix(color, neutral, continuation(fraction, cashout, width));
+                mesh.quad(previous.offset(0), alpha(previousColor, 115),
+                        new Point(previous.x(), baseline), alpha(previousColor, 0),
+                        new Point(next.x(), baseline), alpha(nextColor, 0), next.offset(0), alpha(nextColor, 115));
                 previous = next;
+                previousColor = nextColor;
             }
             var start = new CurvePoint(x, baseline, -height * log / ((ceiling - 1) * width));
             previous = start;
             int[] inks = strokeColors(color, flash, glow);
+            int[] postInks = strokeColors(neutral, neutral, 0);
+            float previousBlend = 0;
             for (int i = 1; i <= segments && end > 0; i++) {
                 double fraction = end * i / segments;
                 var next = new CurvePoint(x + width * fraction, curveY(baseline, height, ceiling, fraction),
                         -height * log * Math.pow(ceiling, fraction) / ((ceiling - 1) * width));
+                float nextBlend = continuation(fraction, cashout, width);
                 for (int ring = 1; ring < STROKE_RADII.length; ring++) {
                     double inner = STROKE_RADII[ring - 1], outer = STROKE_RADII[ring];
-                    int near = inks[ring - 1], far = inks[ring];
-                    mesh.quad(previous.offset(inner), near, next.offset(inner), near,
-                            next.offset(outer), far, previous.offset(outer), far);
-                    mesh.quad(previous.offset(-inner), near, next.offset(-inner), near,
-                            next.offset(-outer), far, previous.offset(-outer), far);
+                    int near = blendStroke(inks[ring - 1], postInks[ring - 1], previousBlend);
+                    int far = blendStroke(inks[ring], postInks[ring], previousBlend);
+                    int nextNear = blendStroke(inks[ring - 1], postInks[ring - 1], nextBlend);
+                    int nextFar = blendStroke(inks[ring], postInks[ring], nextBlend);
+                    mesh.quad(previous.offset(inner), near, next.offset(inner), nextNear,
+                            next.offset(outer), nextFar, previous.offset(outer), far);
+                    mesh.quad(previous.offset(-inner), near, next.offset(-inner), nextNear,
+                            next.offset(-outer), nextFar, previous.offset(-outer), far);
                 }
                 previous = next;
+                previousBlend = nextBlend;
             }
             if (end > 0) {
                 cap(mesh, start, false, inks);
-                cap(mesh, previous, true, inks);
+                for (int i = 0; i < inks.length; i++) postInks[i] = blendStroke(inks[i], postInks[i], tipBlend);
+                cap(mesh, previous, true, postInks);
             }
-            mesh.arc(tipX, tipY, 0, 3.05, 0, 1, 4.2, phase -> alpha(color, 108));
-            mesh.arc(tipX, tipY, 0, 2.5, 0, 1, 0.6, phase -> mix(palette().text, color, 0.2f));
+            mesh.arc(tipX, tipY, 0, 3.05, 0, 1, 4.2, phase -> alpha(tipColor, 108));
+            mesh.arc(tipX, tipY, 0, 2.5, 0, 1, 0.6, phase -> mix(palette().text, tipColor, 0.2f));
+            if (cashout >= 0 && cashout <= end) {
+                double cx = x + width * cashout, cy = curveY(baseline, height, ceiling, cashout);
+                mesh.arc(cx, cy, 0, 3.35, 0, 1, .55, phase -> palette().background);
+                mesh.arc(cx, cy, 0, 2.35, 0, 1, .45, phase -> palette().win());
+            }
         });
+    }
+
+    private static float continuation(double position, double cashout, double width) {
+        return cashout < 0 ? 0 : (float) Math.max(0, Math.min(1, (position - cashout) * width / 7));
+    }
+
+    private static int blendStroke(int from, int to, float blend) {
+        if (blend == 0) return from;
+        if (blend == 1) return to;
+        return alpha(mix(from, to, blend), Math.round((from >>> 24) * (1 - blend) + (to >>> 24) * blend));
     }
 
     private static int[] strokeColors(int color, int flash, float glow) {
