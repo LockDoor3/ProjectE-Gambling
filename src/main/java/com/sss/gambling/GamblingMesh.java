@@ -7,6 +7,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.gui.GuiGraphics;
@@ -28,10 +29,10 @@ final class GamblingMesh {
 
     static void draw(GuiGraphics g, Consumer<GamblingMesh> drawing) {
         g.flush();
-        var buffer = Tesselator.getInstance().getBuilder();
-        buffer.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+        var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
         drawing.accept(new GamblingMesh(buffer, g.pose().last().pose()));
-        var batch = buffer.end();
+        MeshData batch = buffer.build();
+        if (batch == null) return;
         var shader = RenderSystem.getShader();
         boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
         int srcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB), dstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
@@ -62,8 +63,7 @@ final class GamblingMesh {
 
     private void vertex(Vertex v) {
         int color = v.color();
-        buffer.vertex(pose, (float) v.point().x(), (float) v.point().y(), 0)
-                .color(color >> 16 & 255, color >> 8 & 255, color & 255, color >>> 24).endVertex();
+        buffer.addVertex(pose, (float) v.point().x(), (float) v.point().y(), 0).setColor(color);
     }
 
     private void triangle(Vertex a, Vertex b, Vertex c) {
@@ -108,4 +108,3 @@ final class GamblingMesh {
                 polar(cx, cy, outer, to), c, polar(cx, cy, outer, from), d);
     }
 }
-

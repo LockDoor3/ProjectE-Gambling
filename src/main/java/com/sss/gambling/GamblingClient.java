@@ -6,12 +6,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ScreenEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
-@Mod.EventBusSubscriber(modid = ProjectEGambling.ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = ProjectEGambling.ID, value = Dist.CLIENT)
 public final class GamblingClient {
     static void receive(GamblingNetwork.State state) {
         if (Minecraft.getInstance().screen instanceof GamblingScreen screen) screen.accept(state);

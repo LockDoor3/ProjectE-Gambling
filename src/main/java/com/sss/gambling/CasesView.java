@@ -1,0 +1,479 @@
+package com.sss.gambling;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import java.math.BigInteger;
+import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+
+import static com.sss.gambling.GamblingTheme.*;
+import static com.sss.gambling.CasesRules.*;
+
+final class CasesView {
+    private static final int REEL_START = 12, LANDING = REEL_START + 32;
+    private static final int RESULT_FADE_MS = 340, COUNTUP_MS = 780, RESULT_EXIT_MS = 250;
+    private static final int RESULT_HEIGHT = 136, FINANCIAL_DIVIDER = 106;
+    private static final float CASE_ITEM_ICON_SCALE = 1.30f;
+    private static final ItemStack[] ITEMS = {
+            Items.COPPER_INGOT.getDefaultInstance(), Items.IRON_INGOT.getDefaultInstance(),
+            Items.GOLD_INGOT.getDefaultInstance(), Items.DIAMOND.getDefaultInstance(), Items.EMERALD.getDefaultInstance(),
+            Items.NETHERITE_INGOT.getDefaultInstance(), Items.NETHER_STAR.getDefaultInstance()
+    };
+    private static final String[] RARITIES = {"common", "uncommon", "rare", "epic", "mythic", "legendary", "divine", "supreme"};
+    private static final int[] ACCENTS = {0xFFE69A63, 0xFFDDE5EF, 0xFFFFD447, 0xFF42E5FF, 0xFF49F59A, 0xFFD1A0FF, 0xFFF2DFC5, 0xFFFFF1DC};
+    private static final int[] DARK = {0xFF38291F, 0xFF343A43, 0xFF42371D, 0xFF193A4C, 0xFF193E2E, 0xFF39294E, 0xFF3D352C, 0xFF483F35};
+    private static final int[] LIGHT = {0xFFF9E8DB, 0xFFE5EAF0, 0xFFFAEFD2, 0xFFD9EDF3, 0xFFDBF0E3, 0xFFEFE4F9, 0xFFF5EBDD, 0xFFFFF4E4};
+    private static final int[] LIGHT_RARITY = {0xFF874523, 0xFF49576B, 0xFF785400, 0xFF176582, 0xFF166B45, 0xFF6D3E99, 0xFF785936, 0xFF654C37};
+    private static final String[][] LABELS = Difficulty.ALL.stream()
+            .map(d -> d.drops.stream().map(drop -> multiplier(drop.multiplier())).toArray(String[]::new))
+            .toArray(String[][]::new);
+    private final int[] reel = new int[LANDING + REEL_START + 1];
+    private Difficulty reelDifficulty;
+    private Outcome landing;
+    private String landingLabel;
+    private long started = -1;
+    private int spinSoundCard = -1;
+    private GamblingConfig.CasesSpeed speed = GamblingConfig.CasesSpeed.NORMAL;
+    private GamblingNetwork.Result visibleResult;
+    private long visibleAge, particleAge, visibleSince = -1;
+    private boolean suppressBurst;
+    private ExitResult exiting;
+
+    private record ExitResult(GamblingNetwork.Result result, long age, long particleAge) {}
+
+    private record ResultLayout(float center, int top, int width, int height) {
+        float scale() { return Math.min(1.30f, height / (float) RESULT_HEIGHT); }
+        float origin(float zoom) { return top + (height - RESULT_HEIGHT * scale() * zoom) / 2; }
+        float divider(float zoom) { return origin(zoom) + FINANCIAL_DIVIDER * scale() * zoom; }
+    }
+
+    void show(GamblingNetwork.Result result) {
+        leave();
+        suppressBurst = true;
+        started = -1;
+        landing = result == null ? null : Outcome.decode(result.detail());
+        if (landing == null) return;
+        landingLabel = multiplier(landing.multiplier());
+        fill(landing.difficulty(), 0);
+        reel[LANDING] = landing.item();
+    }
+
+    void start(GamblingNetwork.Result result, long now) {
+        start(result, now, GamblingConfig.CASES_SPEED.get());
+    }
+
+    void start(GamblingNetwork.Result result, long now, GamblingConfig.CasesSpeed selectedSpeed) {
+        exiting = visibleResult == null || visibleResult.id().equals(result.id())
+                ? null : new ExitResult(visibleResult, visibleAge, particleAge);
+        visibleResult = null;
+        visibleSince = -1;
+        suppressBurst = false;
+        var outcome = Outcome.decode(result.detail());
+        int preserved = 0;
+        if (reelDifficulty == outcome.difficulty()) {
+            // Carry the previous viewport into the next spin so it does not jump on the first frame.
+            if (landing != null) System.arraycopy(reel, LANDING - REEL_START, reel, 0, REEL_START * 2 + 1);
+            preserved = REEL_START * 2 + 1;
+        }
+        fill(outcome.difficulty(), preserved);
+        landing = outcome;
+        landingLabel = multiplier(outcome.multiplier());
+        reel[LANDING] = outcome.item();
+        spinSoundCard = REEL_START;
+        speed = selectedSpeed;
+        started = now;
+    }
+
+    boolean locked(long now) { return started >= 0 && now - started < speed.duration(SPIN_MS); }
+
+    void leave() {
+        if (visibleResult != null) suppressBurst = true;
+        visibleResult = null;
+        visibleSince = -1;
+        exiting = null;
+        spinSoundCard = -1;
+    }
+
+    private void fill(Difficulty difficulty, int from) {
+        reelDifficulty = difficulty;
+        var rng = ThreadLocalRandom.current();
+        for (int i = from; i < reel.length; i++) reel[i] = difficulty.pick(rng);
+    }
+
+    boolean draw(GuiGraphics g, Font font, int x, int y, int w, int h, Difficulty selected,
+                 GamblingNetwork.Result result, long now) {
+        insetPanel(g, x, y, w, h, palette().background);
+        if (landing == null && reelDifficulty != selected) fill(selected, 0);
+        if (reelDifficulty == null || w < 60 || h < 90) return false;
+        long elapsed = started < 0 ? COUNTUP_MS + RESULT_FADE_MS
+                : Math.max(0, now - started - speed.duration(SPIN_MS));
+        double progress = started < 0 ? 1 : Math.max(0, Math.min(1, (now - started) / (double) speed.duration(SPIN_MS)));
+        double position = REEL_START + (landing == null ? 0 : LANDING - REEL_START)
+                * progress * progress * (3 - 2 * progress);
+        int centerCard = (int) Math.floor(position);
+        boolean crossed = started >= 0 && progress < 1 && spinSoundCard >= 0
+                && centerCard > spinSoundCard && centerCard < LANDING;
+        spinSoundCard = centerCard;
+        int pitch = Math.max(33, Math.min(70, (w - 12) / 5));
+        int cardW = pitch * 4 / 5 - 2;
+        int cardH = Math.min(60, Math.max(24, Math.round((h - 88) * .33f)));
+        int trackX = x + 5, trackY = y + 7, trackW = w - 10;
+        int trackH = (int) Math.ceil(cardH * 1.5) + Math.min(28, h / 8);
+        float center = x + w / 2f, middle = trackY + trackH / 2f + 1;
+        int trackBottom = trackY + trackH;
+        float pointerY = middle + cardH * .75f + 8;
+        boolean settled = landing != null && progress == 1;
+        float scale = 1, focus = 0;
+        if (settled) {
+            int tier = landing.item();
+            float t = started < 0 ? 1 : Math.min(1, elapsed / (float) POP_MS);
+            float pulse = (float) Math.sin(Math.PI * t);
+            float peak = tier >= DIVINE ? .50f : tier == 5 ? .20f : .10f;
+            scale += peak * (pulse + .18f * t * (1 - pulse));
+            focus = .24f + pulse * .76f;
+        }
+        int first = Math.max(0, (int) Math.floor(position - w / (2.0 * pitch)) - 1);
+        int last = Math.min(reel.length - 1, (int) Math.ceil(position + w / (2.0 * pitch)) + 1);
+        CasesEffects.track(g, trackX, trackY, trackW, trackH);
+        GamblingShapes.rect(g, center - .5f, middle + cardH * .5f + 1, 1,
+                pointerY - middle - cardH * .5f - 6, .20f, palette().text);
+        g.enableScissor(trackX + 4, trackY + 2, trackX + trackW - 4, trackBottom - 2);
+        try {
+            if (settled) card(g, font, center, middle, cardW, cardH, LANDING, scale, focus, true, now);
+            for (int i = first; i <= last; i++) {
+                if (!settled || i != LANDING) {
+                    card(g, font, (float) (center + (i - position) * pitch), middle, cardW, cardH, i, 1, 0, false, now);
+                }
+            }
+            if (settled) card(g, font, center, middle, cardW, cardH, LANDING, scale, focus, false, now);
+            g.enableScissor(trackX + 4, trackY + 6, trackX + trackW - 4, trackBottom - 6);
+            try {
+                CasesEffects.fadeEdges(g, trackX, trackY, trackW, trackH);
+            } finally {
+                g.disableScissor();
+            }
+        } finally {
+            g.disableScissor();
+        }
+        int resultTop = (int) Math.ceil(pointerY + 7);
+        var layout = new ResultLayout(center, resultTop, w - 18, y + h - resultTop - 5);
+        if (exiting != null && now - started >= RESULT_EXIT_MS) exiting = null;
+        if (layout.height <= 0) {
+            pointer(g, center, pointerY, locked(now) ? reelDifficulty : selected);
+            return crossed;
+        }
+        if (result != null && settled) {
+            visibleResult = result;
+            visibleAge = elapsed;
+            if (visibleSince < 0) visibleSince = now;
+            int item = landing.item();
+            particleAge = item >= DIVINE ? now - visibleSince : suppressBurst ? -1 : elapsed;
+            frameParticles(g, font, layout, trackX, trackBottom, trackW, item, particleAge, particleAge, 1, 1);
+            pointer(g, center, pointerY, selected);
+            drawResult(g, font, layout, result, elapsed, 0, 1, 1, false);
+        } else {
+            long exitAge = now - started;
+            if (exiting != null) {
+                float fade = exitProgress(exitAge);
+                float zoom = 1 - .15f * fade;
+                int item = Outcome.decode(exiting.result.detail()).item();
+                if (exiting.particleAge >= 0) {
+                    frameParticles(g, font, layout, trackX, trackBottom, trackW, item,
+                            exiting.particleAge + exitAge, exiting.particleAge, 1 - fade, zoom);
+                }
+                drawResult(g, font, layout, exiting.result, exiting.age, exitAge, 1 - fade, zoom, true);
+            }
+            pointer(g, center, pointerY, locked(now) ? reelDifficulty : selected);
+        }
+        return crossed;
+    }
+
+    private static float exitProgress(long elapsed) {
+        float t = Math.max(0, Math.min(1, elapsed / (float) RESULT_EXIT_MS));
+        return t * t * (3 - 2 * t);
+    }
+
+    private static void frameParticles(GuiGraphics g, Font font, ResultLayout layout, int trackX,
+                                       int trackBottom, int trackWidth, int item, long age, long emitUntil,
+                                       float fade, float zoom) {
+        float divider = layout.divider(zoom);
+        if (item < 4 || age < 0 || fade <= 0 || divider <= trackBottom + 6) return;
+        float textWidth = Math.max(font.width(itemName(item)), font.width(rarity(item))) * .60f;
+        g.enableScissor(trackX, trackBottom - 4, trackX + trackWidth, (int) Math.ceil(divider));
+        try {
+            CasesEffects.frameParticles(g, layout.center, trackBottom, trackWidth - 8, layout.origin(zoom),
+                    layout.scale() * zoom, divider, textWidth, item, age, emitUntil, fade);
+        } finally {
+            g.disableScissor();
+        }
+    }
+
+    private void card(GuiGraphics g, Font font, float x, float y, int w, int h, int index,
+                      float scale, float flash, boolean glowOnly, long now) {
+        int item = reel[index];
+        String label = landing != null && index == LANDING ? landingLabel : LABELS[reelDifficulty.ordinal()][item];
+        g.pose().pushPose();
+        try {
+            g.pose().translate(x, y, 0);
+            g.pose().scale(scale, scale, 1);
+            float left = -w / 2f, top = -h / 2f;
+            if (glowOnly || flash == 0) CasesEffects.cardGlow(g, left, top, w, h, item, flash);
+            if (glowOnly) return;
+            int edge = flash == 0 ? border(item) : CasesEffects.selectedBorder(item, border(item), flash);
+            GamblingShapes.outline(g, left, top, w, h, 5, edge, surface(item));
+            CasesEffects.shine(g, left, top, w, h, item, flash, now);
+            float iconSpace = h - 13;
+            scaledItem(g, item, 0, top + 1 + iconSpace / 2,
+                    Math.min(CASE_ITEM_ICON_SCALE, Math.min(w - 4, iconSpace) / 16), 1);
+            centered(g, font, label, 0, top + h - 10, w - 4, 1, cardText());
+        } finally {
+            g.pose().popPose();
+        }
+    }
+
+    private static void pointer(GuiGraphics g, float x, float y, Difficulty difficulty) {
+        var theme = palette();
+        int sides = switch (difficulty) { case EASY -> 3; case MEDIUM -> 4; case HARD -> 6; };
+        GamblingShapes.glow(g, x - 5, y - 5, 10, 10, 5, theme.accent,
+                (theme.flat() ? .38f : .63f) * CasesEffects.qualityGlow());
+        double radius = 6, ratio = 1 / Math.cos(Math.PI / sides);
+        double inner = radius - 1.28 * ratio, outer = radius + .46 * ratio;
+        GamblingMesh.draw(g, mesh -> {
+            var center = new GamblingMesh.Point(x, y);
+            double start = -Math.PI / 2;
+            int clear = GamblingMesh.alpha(theme.text, 0);
+            for (int i = 0; i < sides; i++) {
+                double a = start + i * Math.PI * 2 / sides;
+                double b = start + (i + 1) * Math.PI * 2 / sides;
+                var aa = vertex(center, a, radius);
+                var bb = vertex(center, b, radius);
+                var ia = vertex(center, a, inner);
+                var ib = vertex(center, b, inner);
+                mesh.quad(aa, theme.text, bb, theme.text, vertex(center, b, outer), clear, vertex(center, a, outer), clear);
+                mesh.quad(aa, theme.text, bb, theme.text, ib, theme.text, ia, theme.text);
+                var fa = vertex(center, a, inner - .45 * ratio);
+                var fb = vertex(center, b, inner - .45 * ratio);
+                mesh.quad(ia, theme.text, ib, theme.text, fb, theme.accent, fa, theme.accent);
+                mesh.triangle(center, fa, fb, theme.accent);
+            }
+        });
+    }
+
+    private static GamblingMesh.Point vertex(GamblingMesh.Point center, double angle, double radius) {
+        return new GamblingMesh.Point(center.x() + Math.cos(angle) * radius, center.y() + Math.sin(angle) * radius);
+    }
+
+    private static void drawResult(GuiGraphics g, Font font, ResultLayout layout,
+                                   GamblingNetwork.Result result, long elapsed, long exitAge,
+                                   float fade, float zoom, boolean exact) {
+        var outcome = Outcome.decode(result.detail());
+        var theme = palette();
+        float circle = reveal(elapsed, 0), icon = reveal(elapsed, 40);
+        float description = reveal(elapsed, 80), money = reveal(elapsed, 125);
+        if (circle * fade <= .02f) return;
+        int item = outcome.item();
+        long net = result.payout() - result.wager();
+        float scale = layout.scale();
+        g.pose().pushPose();
+        try {
+            g.pose().translate(layout.center, layout.origin(zoom), 0);
+            g.pose().scale(scale * zoom, scale * zoom, 1);
+            double seconds = (elapsed + exitAge) / 1000.0;
+            float radius = 24 * (.78f + .22f * circle) + (float) Math.sin(seconds * 2.3) * .55f;
+            CasesEffects.medal(g, item, 34, radius, seconds, circle * fade);
+            if (icon * fade > .02f) scaledItem(g, item, 0, 34, 2.2f * (.82f + .18f * icon), icon * fade);
+            float width = layout.width / scale;
+            description *= fade;
+            if (description > .02f) {
+                centered(g, font, itemName(item).getString(), 0, 69, width, 1.15f, faded(theme.text, description));
+                centered(g, font, rarity(item).getString(), 0, 81, width, 1, faded(rarityText(item), description));
+                centered(g, font, multiplier(outcome.multiplier()), 0, 92, width, 1.45f, faded(theme.text, description));
+            }
+            float opacity = money * fade;
+            if (opacity > .02f) {
+                int ink = net > 0 ? theme.winText() : net < 0 ? theme.loss() : theme.secondaryText();
+                long payoutCount = exact ? result.payout() : animatedAmount(result.payout(), elapsed - 125);
+                long netCount = exact ? net : animatedAmount(net, elapsed - 125);
+                String payoutText = GamblingScreen.format(payoutCount) + " EMC";
+                String netText = GamblingScreen.signed(BigInteger.valueOf(netCount)) + " EMC";
+                String payoutLabel = t("cases.payout_label").getString();
+                String netLabel = t("stats.label.net").getString();
+                float moneyScale = 1.04f + .16f * money;
+                float span = Math.min(width, 295), column = span / 2 - 7;
+                boolean stacked = column < Math.max(font.width(GamblingScreen.format(result.payout()) + " EMC"),
+                        font.width(GamblingScreen.signed(BigInteger.valueOf(net)) + " EMC"));
+                GamblingShapes.rect(g, -span / 2, FINANCIAL_DIVIDER, span, 1, .2f, faded(theme.border, opacity));
+                if (net >= 0) {
+                    GamblingShapes.glow(g, -span / 2, 110, span, 24, 6, ink, .12f * opacity * CasesEffects.qualityGlow());
+                }
+                int labelInk = faded(theme.secondaryText(), opacity);
+                if (stacked) {
+                    centered(g, font, payoutLabel + " · " + payoutText, 0, 110, width, moneyScale, faded(theme.text, opacity));
+                    centered(g, font, netLabel + " · " + netText, 0, 123, width, moneyScale, faded(ink, opacity));
+                } else {
+                    centered(g, font, payoutLabel, -span / 4, 111, column, 1, labelInk);
+                    centered(g, font, netLabel, span / 4, 111, column, 1, labelInk);
+                    centered(g, font, payoutText, -span / 4, 122, column, moneyScale, faded(theme.text, opacity));
+                    centered(g, font, netText, span / 4, 122, column, moneyScale, faded(ink, opacity));
+                }
+            }
+        } finally {
+            g.pose().popPose();
+        }
+    }
+
+    private static float reveal(long elapsed, int delay) {
+        return (float) ease((elapsed - delay) / (double) (RESULT_FADE_MS - delay));
+    }
+
+    static long animatedAmount(long target, long elapsed) {
+        if (elapsed >= COUNTUP_MS) return target;
+        long steps = (long) (10_000 * ease(elapsed / (double) COUNTUP_MS));
+        // Split the multiplication so even a value near Long.MAX_VALUE stays in range.
+        return (target / 10_000) * steps + (target % 10_000) * steps / 10_000;
+    }
+
+    private static int faded(int color, float visibility) {
+        return GamblingMesh.alpha(color, Math.round(255 * visibility));
+    }
+
+    int drawDrops(GuiGraphics g, Font font, int width, int height, Difficulty difficulty, int mx, int my) {
+        var theme = palette();
+        int w = Math.min(254, width - 18), row = dropRowHeight(height);
+        int x = (width - w) / 2, y = (height - (29 + row * ITEM_COUNT)) / 2;
+        int hovered = -1;
+        g.pose().pushPose();
+        try {
+            g.pose().translate(0, 0, 800);
+            g.fill(0, 0, width, height, 0xA0000000);
+            GamblingShapes.outline(g, x, y, w, row * ITEM_COUNT + 29, GamblingShapes.PANEL, theme.dialogBorder(), theme.panel);
+            fitted(g, font, t("cases.drops").getString() + " · " + t(difficulty.key()).getString(), x + 8, y + 8, w - 37, theme.text);
+            panel(g, x + w - 22, y + 3, 17, 16, clickedClose(mx, my, width, height) ? theme.hover : theme.card);
+            drawCentered(g, font, "×", x + w - 14, y + 7, theme.text);
+            for (int i = 0; i < ITEM_COUNT; i++) {
+                int top = y + 23 + row * i;
+                if (mx >= x + 6 && mx < x + w - 6 && my >= top && my < top + row - 2) hovered = i;
+                GamblingShapes.outline(g, x + 6, top, w - 12, row - 2, 4, border(i), surface(i));
+                scaledItem(g, i, x + 17, top + (row - 2) / 2f, Math.min(1, (row - 2) / 16f), 1);
+                String value = LABELS[difficulty.ordinal()][i];
+                int valueX = x + w - 11 - font.width(value);
+                String name = itemName(i).getString() + " · ";
+                String tier = rarity(i).getString();
+                int labelWidth = font.width(name) + font.width(tier);
+                float labelScale = Math.min(1, (valueX - x - 35) / (float) labelWidth);
+                if (labelScale > 0) {
+                    g.pose().pushPose();
+                    try {
+                        g.pose().translate(x + 29, top + (row - 10) / 2f, 0);
+                        g.pose().scale(labelScale, labelScale, 1);
+                        drawText(g, font, name, 0, 0, theme.text);
+                        drawText(g, font, tier, font.width(name), 0, rarityText(i));
+                    } finally {
+                        g.pose().popPose();
+                    }
+                }
+                drawText(g, font, value, valueX, top + (row - 10) / 2, cardText());
+            }
+        } finally {
+            g.pose().popPose();
+        }
+        return hovered;
+    }
+
+    boolean clickedClose(double mx, double my, int width, int height) {
+        int w = Math.min(254, width - 18), row = dropRowHeight(height);
+        int right = (width - w) / 2 + w, y = (height - (29 + row * ITEM_COUNT)) / 2;
+        return mx >= right - 22 && mx < right - 5 && my >= y + 3 && my < y + 19;
+    }
+
+    private static int dropRowHeight(int height) { return Math.min(22, (height - 44) / ITEM_COUNT); }
+
+    private static void fitted(GuiGraphics g, Font font, String text, int x, int y, int width, int ink) {
+        int textWidth = font.width(text);
+        if (width <= 0 || textWidth <= 0) return;
+        float scale = Math.min(1, width / (float) textWidth);
+        g.pose().pushPose();
+        try {
+            g.pose().translate(x, y, 0);
+            g.pose().scale(scale, scale, 1);
+            drawText(g, font, text, 0, 0, ink);
+        } finally {
+            g.pose().popPose();
+        }
+    }
+
+    private static void centered(GuiGraphics g, Font font, String text, float x, float y,
+                                 float width, float preferredScale, int ink) {
+        int textWidth = font.width(text);
+        if (textWidth <= 0 || width <= 0) return;
+        float scale = Math.min(preferredScale, width / textWidth);
+        g.pose().pushPose();
+        try {
+            g.pose().translate(x - textWidth * scale / 2, y, 0);
+            g.pose().scale(scale, scale, 1);
+            drawText(g, font, text, 0, 0, ink);
+        } finally {
+            g.pose().popPose();
+        }
+    }
+
+    private static void scaledItem(GuiGraphics g, int tier, float x, float y, float scale, float visibility) {
+        g.pose().pushPose();
+        float[] shaderColor = RenderSystem.getShaderColor();
+        float red = shaderColor[0], green = shaderColor[1], blue = shaderColor[2], opacity = shaderColor[3];
+        try {
+            g.pose().translate(x, y, 0);
+            g.pose().scale(scale, scale, 1);
+            if (visibility < 1) {
+                g.flush();
+                RenderSystem.setShaderColor(red, green, blue, opacity * visibility);
+            }
+            item(g, tier, -8, -8);
+            if (visibility < 1) g.flush();
+        } finally {
+            if (visibility < 1) RenderSystem.setShaderColor(red, green, blue, opacity);
+            g.pose().popPose();
+        }
+    }
+
+    static int accent(int item) { return ACCENTS[item]; }
+    static int surface(int item) { return (palette().flat() ? LIGHT : DARK)[item]; }
+    static int border(int item) {
+        if (!palette().flat()) return ACCENTS[item];
+        if (item == SUPREME) return 0xFF9B8168;
+        return item == DIVINE ? 0xFFA98C68 : mix(ACCENTS[item], DARK[item], .5f);
+    }
+    static int rarityText(int item) { return (palette().flat() ? LIGHT_RARITY : ACCENTS)[item]; }
+    static int cardText() { return palette().flat() ? palette().text : 0xFFF6F4FC; }
+    static void item(GuiGraphics g, int tier, int x, int y) {
+        if (tier != SUPREME) {
+            g.renderFakeItem(ITEMS[tier], x, y);
+            return;
+        }
+        star(g, x + 8, y + 4.2f);
+        star(g, x + 3.9f, y + 11);
+        star(g, x + 12.1f, y + 11);
+    }
+
+    private static void star(GuiGraphics g, float x, float y) {
+        g.pose().pushPose();
+        try {
+            g.pose().translate(x, y, 0);
+            g.pose().scale(.48f, .48f, 1);
+            g.renderFakeItem(ITEMS[DIVINE], -8, -8);
+        } finally {
+            g.pose().popPose();
+        }
+    }
+
+    static Component itemName(int tier) {
+        return tier == SUPREME ? t("cases.triple_nether_star") : ITEMS[tier].getHoverName();
+    }
+    static Component rarity(int tier) { return t("cases.rarity." + RARITIES[tier]); }
+    static String multiplier(int value) { return String.format(Locale.ROOT, "%.2f×", value / 100.0); }
+    static Component t(String key, Object... args) { return Component.translatable("gambling." + key, args); }
+}

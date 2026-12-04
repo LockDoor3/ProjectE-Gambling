@@ -86,6 +86,32 @@ final class GamblingShapes {
         g.flush();
     }
 
+    static void softGlow(GuiGraphics g, float x, float y, float w, float h, float radius, int color,
+                         float reach, int layers, float strength) {
+        var buffer = g.bufferSource().getBuffer(RenderType.gui());
+        var pose = g.pose().last().pose();
+        int maxOpacity = Math.round(Math.min(150, 37 * strength));
+        float inner = radius;
+        int innerInk = GamblingMesh.alpha(color, maxOpacity);
+        for (int layer = 1; layer <= layers; layer++) {
+            float t = layer / (float) layers;
+            float outer = radius + reach * t;
+            int outerInk = GamblingMesh.alpha(color, Math.round(maxOpacity * (1 - t) * (1 - t)));
+            for (int i = 0; i < POINTS; i++) {
+                int j = (i + 1) % POINTS;
+                float ax = cornerX(x, w, radius, i), ay = cornerY(y, h, radius, i);
+                float bx = cornerX(x, w, radius, j), by = cornerY(y, h, radius, j);
+                vertex(buffer, pose, ax + NORMAL_X[i] * inner, ay + NORMAL_Y[i] * inner, innerInk);
+                vertex(buffer, pose, bx + NORMAL_X[j] * inner, by + NORMAL_Y[j] * inner, innerInk);
+                vertex(buffer, pose, bx + NORMAL_X[j] * outer, by + NORMAL_Y[j] * outer, outerInk);
+                vertex(buffer, pose, ax + NORMAL_X[i] * outer, ay + NORMAL_Y[i] * outer, outerInk);
+            }
+            inner = outer;
+            innerInk = outerInk;
+        }
+        g.flush();
+    }
+
     private static float cornerX(float x, float w, float radius, int i) {
         int corner = i / (CORNER_SEGMENTS + 1);
         return x + (corner < 2 ? w - radius : radius);
@@ -103,9 +129,8 @@ final class GamblingShapes {
     }
 
     private static void vertex(VertexConsumer buffer, Matrix4f pose, float x, float y, int color) {
-        buffer.vertex(pose, x, y, 0).color(color >> 16 & 255, color >> 8 & 255, color & 255, color >>> 24).endVertex();
+        buffer.addVertex(pose, x, y, 0).setColor(color);
     }
 
     private GamblingShapes() {}
 }
-

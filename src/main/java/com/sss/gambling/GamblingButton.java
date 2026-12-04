@@ -13,6 +13,7 @@ final class GamblingButton extends Button {
             {".######.", "#..##..#", "#..##..#", "###..###", "###..###", "#..##..#", "#..##..#", ".######."},
             {"...##...", "..####..", ".##..##.", "##.##.##", "...##...", "...##...", "...##...", "..####.."},
             {"#..#..#.", "........", ".#..#..#", "........", "#..#..#.", "........", ".#..#..#", "........"},
+            {".######.", "#......#", "#......#", "########", "#..##..#", "#......#", "#......#", ".######."},
             {".######.", "#..#...#", "#..#...#", "#..###.#", "#......#", "#......#", "#......#", ".######."},
             {"......##", "......##", "...##.##", "...##.##", "##.##.##", "##.##.##", "##.##.##", "########"},
             {"..####..", ".#....#.", "##.##.##", "#.#..#.#", "#.#..#.#", "##.##.##", ".#....#.", "..####.."}
@@ -23,6 +24,7 @@ final class GamblingButton extends Button {
     private boolean mineTile;
     private boolean raised;
     private boolean fitLabel;
+    private boolean wrapLabel;
     private Component description;
     private GamblingPalette preview;
     private float navigation;
@@ -46,6 +48,8 @@ final class GamblingButton extends Button {
     void raised() { raised = true; }
 
     void fitLabel() { fitLabel = true; }
+
+    void wrapLabel() { wrapLabel = true; }
 
     void card(int icon, Component description) {
         setIcon(icon);
@@ -80,7 +84,7 @@ final class GamblingButton extends Button {
         float dt = animated ? (float) -Math.expm1(-(now - last) / 46.0) : 1;
         hover += ((active && isHoveredOrFocused() ? 1 : 0) - hover) * dt;
         float selected = preview == null ? selection : preview == theme ? 1 : 0;
-        if (raised) navigation += ((active ? selected : 0) - navigation) * dt;
+        if (raised) navigation += ((active || wrapLabel ? selected : 0) - navigation) * dt;
         press += ((animated && pressedAt != 0 && now - pressedAt < 70 ? 1 : 0) - press) * dt;
         last = now;
         int base = tileColor != 0 ? tileColor : !active ? theme.disabled() : primary ? theme.primary() : theme.card;
@@ -88,7 +92,7 @@ final class GamblingButton extends Button {
         float glow = animated && pulseAt != 0 && now - pulseAt < pulseDuration
                 ? (float) Math.sin(Math.PI * (now - pulseAt) / (double) pulseDuration) : 0;
         int depth = theme.flat() ? 0 : icon >= 0 || raised ? 3 : mineTile ? 4 : 0;
-        boolean accented = theme.flat() && active && (primary || navigation >= .5f);
+        boolean accented = theme.flat() && (active || wrapLabel) && (primary || navigation >= .5f);
         if (theme.flat()) {
             drawFlat(g, theme, accented, glow);
         } else if (icon >= 0 || raised) {
@@ -130,6 +134,23 @@ final class GamblingButton extends Button {
         String label = icon < 0 && fit ? getMessage().getString()
                 : font.plainSubstrByWidth(getMessage().getString(), width - (icon < 0 ? 8 : 23));
         if (icon < 0) {
+            if (wrapLabel && font.width(label) > width - 4) {
+                int gap = label.lastIndexOf(' ');
+                if (gap > 0) {
+                    String first = label.substring(0, gap), second = label.substring(gap + 1);
+                    float fitted = Math.min(.86f, (width - 4f) / Math.max(font.width(first), font.width(second)));
+                    g.pose().pushPose();
+                    try {
+                        g.pose().translate(getX() + width / 2f, textY + 4, 0);
+                        g.pose().scale(fitted, fitted, 1);
+                        GamblingTheme.drawCentered(g, font, first, 0, -9, textColor);
+                        GamblingTheme.drawCentered(g, font, second, 0, 0, textColor);
+                    } finally {
+                        g.pose().popPose();
+                    }
+                    return;
+                }
+            }
             if (glow > 0) {
                 g.pose().pushPose();
                 g.pose().translate(getX() + width / 2f, textY + 4, 0);

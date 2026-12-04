@@ -1,0 +1,32 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="projecte_gambling"
+version="${modVersion}"
+displayName="Project Gambling"
+logoFile="logo.png"
+authors="SSS_Loc"
+description='''A ProjectE addon introducing EMC-based gambling minigames.'''
+
+[[dependencies.projecte_gambling]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.209,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.projecte_gambling]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.projecte_gambling]]
+modId="projecte"
+type="required"
+versionRange="[1.1.0]"
+ordering="AFTER"
+side="BOTH"

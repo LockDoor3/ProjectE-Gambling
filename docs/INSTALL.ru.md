@@ -6,28 +6,28 @@
 
 | Компонент | Версия |
 | --- | --- |
-| Minecraft Java Edition | **1.20.1** |
-| Java | **17** |
-| Forge | **47.4.28 или новее в ветке 47.x** · [Скачать Forge][forge] |
-| ProjectE | **PE1.0.1 для Minecraft 1.20.1** · [Скачать ProjectE][projecte] |
-| Project Gambling | **1.0.2** · [Скачать с CurseForge][curseforge] |
+| Minecraft | 1.21.1 |
+| Java | 21 |
+| Загрузчик | NeoForge 21.1.209 или новее в ветке 21.1 |
+| ProjectE | [PE1.1.0][projecte-neo] |
+| Project Gambling | `ProjectGambling-1.0.3-1.21.1.jar` |
 
-Скачай оба мода отдельно. Для Minecraft 1.20.1 нужен файл `ProjectGambling-1.0.2-1.20.1.jar`. Для Minecraft 1.21.1 используй `ProjectGambling-1.0.0-1.21.1.jar` с Java 21, NeoForge 21.1.209 или новее в ветке 21.1 и ProjectE PE1.1.0.
+Скачай ProjectE и [Project Gambling][curseforge] отдельно для Minecraft 1.21.1.
 
 ## Одиночная игра
 
-1. Открой или создай профиль **Minecraft 1.20.1 с Forge** в лаунчере.
+1. Открой или создай профиль **Minecraft 1.21.1 с NeoForge** в лаунчере.
 2. Открой папку этого профиля и положи оба JAR в `mods/`.
 3. Запусти профиль и загрузи мир.
 4. Открой **стол** или **планшет трансмутации** и нажми **«Азартные игры»**. В английском интерфейсе кнопка называется **Gambling**.
 
 ## Выделенный сервер
 
-1. Останови сервер и проверь версии **Minecraft 1.20.1**, **Forge 47.x** и **Java 17** по таблице выше.
+1. Останови сервер и сверь версии Minecraft, загрузчика и Java с таблицей выше.
 2. Положи оба JAR в серверную папку `mods/`. У каждого игрока в папке `mods/` профиля должны быть те же версии обоих модов.
 3. Запусти сервер, подключись и открой **«Азартные игры»** через стол или планшет трансмутации.
 
-Forge создаёт конфиг в папке каждого мира по пути `<мир>/serverconfig/projecte_gambling-server.toml`. Настройки и команды администратора описаны в [руководстве по игре](../GUIDE.md#configuration) на английском.
+Настройки мира хранятся в `<мир>/serverconfig/projecte_gambling-server.toml`. Настройки и команды администратора описаны в [руководстве по игре](../GUIDE.md#configuration) на английском.
 
 ## Обновление со старой сборки
 
@@ -40,8 +40,7 @@ Forge создаёт конфиг в папке каждого мира по п�
 ## Если кнопка не появилась
 
 - Проверь список **«Моды»** в главном меню Minecraft. В нём должны быть **ProjectE** и **Project Gambling**.
-- Проверь, что оба JAR лежат в папке `mods/` активного профиля и что версия Forge подходит по таблице выше.
+- Проверь, что оба JAR лежат в папке `mods/` активного профиля и подходят к его версии Minecraft и загрузчику.
 
-[forge]: https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.1.html
-[projecte]: https://www.curseforge.com/minecraft/mc-mods/projecte/files/4901949
+[projecte-neo]: https://www.curseforge.com/minecraft/mc-mods/projecte/files/6611984
 [curseforge]: https://www.curseforge.com/minecraft/mc-mods/projecte-gambling
